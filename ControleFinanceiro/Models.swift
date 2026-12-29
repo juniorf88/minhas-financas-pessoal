@@ -1,0 +1,255 @@
+import Foundation
+import SwiftData
+
+// MARK: - Enums
+
+enum AccountType: String, CaseIterable, Identifiable {
+    case corrente = "Corrente"
+    case poupanca = "Poupança"
+    case dinheiro = "Dinheiro"
+    var id: String { rawValue }
+}
+
+enum TransactionKind: String, CaseIterable, Identifiable {
+    case receita = "Receita"
+    case despesa = "Despesa"
+    case transferencia = "Transferência"
+    var id: String { rawValue }
+}
+
+enum InvestmentType: String, CaseIterable, Identifiable {
+    case acao = "Ação"
+    case fii = "FII"
+    case rendaFixa = "Renda fixa"
+    case tesouro = "Tesouro"
+    case outro = "Outro"
+    var id: String { rawValue }
+    var usesTicker: Bool { self == .acao || self == .fii }
+}
+
+enum LoanType: String, CaseIterable, Identifiable {
+    case consignado = "Consignado CLT"
+    case pessoal = "Pessoal"
+    case financiamento = "Financiamento"
+    case outro = "Outro"
+    var id: String { rawValue }
+}
+
+let expenseCategories = ["Mercado", "Transporte", "Moradia", "Saúde", "Lazer",
+                         "Assinaturas", "Educação", "Dívidas", "Outros"]
+
+// MARK: - Modelos SwiftData
+// Valores monetários em Double (reais). Relações por UUID para manter o
+// esquema simples e robusto entre plataformas.
+
+@Model
+final class Account {
+    var id: UUID = UUID()
+    var name: String = ""
+    var typeRaw: String = AccountType.corrente.rawValue
+    var initialBalance: Double = 0
+    var isMain: Bool = false
+    var createdAt: Date = Date()
+
+    init(name: String, type: AccountType, initialBalance: Double, isMain: Bool = false) {
+        self.id = UUID()
+        self.name = name
+        self.typeRaw = type.rawValue
+        self.initialBalance = initialBalance
+        self.isMain = isMain
+        self.createdAt = Date()
+    }
+
+    var type: AccountType { AccountType(rawValue: typeRaw) ?? .corrente }
+}
+
+@Model
+final class FinanceTransaction {
+    var id: UUID = UUID()
+    var kindRaw: String = TransactionKind.despesa.rawValue
+    var desc: String = ""
+    var amount: Double = 0
+    var category: String = "Outros"
+    var date: Date = Date()
+    var accountID: UUID?
+    var toAccountID: UUID?          // apenas para transferência
+    var sourceID: UUID?             // ex.: pagamento de conta fixa que gerou o lançamento
+
+    init(kind: TransactionKind, desc: String, amount: Double, category: String,
+         date: Date = Date(), accountID: UUID? = nil, toAccountID: UUID? = nil,
+         sourceID: UUID? = nil) {
+        self.id = UUID()
+        self.kindRaw = kind.rawValue
+        self.desc = desc
+        self.amount = amount
+        self.category = category
+        self.date = date
+        self.accountID = accountID
+        self.toAccountID = toAccountID
+        self.sourceID = sourceID
+    }
+
+    var kind: TransactionKind { TransactionKind(rawValue: kindRaw) ?? .despesa }
+}
+
+@Model
+final class FixedBill {
+    var id: UUID = UUID()
+    var name: String = ""
+    var category: String = "Moradia"
+    var amount: Double = 0
+    var dueDay: Int = 10
+    var accountID: UUID?
+    var createdAt: Date = Date()
+
+    init(name: String, category: String, amount: Double, dueDay: Int, accountID: UUID? = nil) {
+        self.id = UUID()
+        self.name = name
+        self.category = category
+        self.amount = amount
+        self.dueDay = min(max(dueDay, 1), 31)
+        self.accountID = accountID
+        self.createdAt = Date()
+    }
+}
+
+@Model
+final class FixedPayment {
+    var id: UUID = UUID()
+    var billID: UUID = UUID()
+    var year: Int = 2026
+    var month: Int = 1
+    var paidAt: Date = Date()
+
+    init(billID: UUID, year: Int, month: Int) {
+        self.id = UUID()
+        self.billID = billID
+        self.year = year
+        self.month = month
+        self.paidAt = Date()
+    }
+}
+
+@Model
+final class CardConfig {
+    var id: UUID = UUID()
+    var name: String = "Cartão"
+    var limit: Double = 0
+    var closingDay: Int = 17
+    var dueDay: Int = 24
+
+    init(name: String, limit: Double, closingDay: Int, dueDay: Int) {
+        self.id = UUID()
+        self.name = name
+        self.limit = limit
+        self.closingDay = min(max(closingDay, 1), 31)
+        self.dueDay = min(max(dueDay, 1), 31)
+    }
+}
+
+@Model
+final class CardPurchase {
+    var id: UUID = UUID()
+    var desc: String = ""
+    var totalAmount: Double = 0
+    var installments: Int = 1
+    var paidInstallments: Int = 0
+    var purchaseDate: Date = Date()
+
+    init(desc: String, totalAmount: Double, installments: Int, purchaseDate: Date = Date()) {
+        self.id = UUID()
+        self.desc = desc
+        self.totalAmount = totalAmount
+        self.installments = max(installments, 1)
+        self.paidInstallments = 0
+        self.purchaseDate = purchaseDate
+    }
+
+    var installmentValue: Double {
+        installments > 0 ? totalAmount / Double(installments) : totalAmount
+    }
+    var remainingInstallments: Int { max(installments - paidInstallments, 0) }
+    var isFinished: Bool { remainingInstallments == 0 }
+}
+
+@Model
+final class Investment {
+    var id: UUID = UUID()
+    var ticker: String = ""
+    var name: String = ""
+    var typeRaw: String = InvestmentType.acao.rawValue
+    var quantity: Double = 0
+    var averagePrice: Double = 0
+    var currentPrice: Double = 0
+    var dayChangePercent: Double?
+    var lastQuoteAt: Date?
+
+    init(ticker: String, name: String, type: InvestmentType, quantity: Double,
+         averagePrice: Double, currentPrice: Double) {
+        self.id = UUID()
+        self.ticker = ticker
+        self.name = name
+        self.typeRaw = type.rawValue
+        self.quantity = quantity
+        self.averagePrice = averagePrice
+        self.currentPrice = currentPrice
+    }
+
+    var type: InvestmentType { InvestmentType(rawValue: typeRaw) ?? .outro }
+    var currentValue: Double { quantity * currentPrice }
+    var investedValue: Double { quantity * averagePrice }
+    var result: Double { currentValue - investedValue }
+    var resultPercent: Double {
+        investedValue != 0 ? result / investedValue * 100 : 0
+    }
+}
+
+@Model
+final class Loan {
+    var id: UUID = UUID()
+    var name: String = ""
+    var typeRaw: String = LoanType.consignado.rawValue
+    var totalAmount: Double = 0
+    var installmentAmount: Double = 0
+    var totalInstallments: Int = 1
+    var paidInstallments: Int = 0
+    var dueDay: Int = 10
+    var monthlyRatePercent: Double?
+    var startDate: Date?
+
+    init(name: String, type: LoanType, totalAmount: Double, installmentAmount: Double,
+         totalInstallments: Int, paidInstallments: Int, dueDay: Int,
+         monthlyRatePercent: Double? = nil, startDate: Date? = nil) {
+        self.id = UUID()
+        self.name = name
+        self.typeRaw = type.rawValue
+        self.totalAmount = totalAmount
+        self.installmentAmount = installmentAmount
+        self.totalInstallments = max(totalInstallments, 1)
+        self.paidInstallments = min(max(paidInstallments, 0), max(totalInstallments, 1))
+        self.dueDay = min(max(dueDay, 1), 31)
+        self.monthlyRatePercent = monthlyRatePercent
+        self.startDate = startDate
+    }
+
+    var type: LoanType { LoanType(rawValue: typeRaw) ?? .outro }
+    var remainingInstallments: Int { max(totalInstallments - paidInstallments, 0) }
+    var remainingBalance: Double { Double(remainingInstallments) * installmentAmount }
+    var paidPercent: Double {
+        totalInstallments > 0 ? Double(paidInstallments) / Double(totalInstallments) * 100 : 0
+    }
+    var isFinished: Bool { remainingInstallments == 0 }
+
+    /// Mês/ano estimado da última parcela, contando a partir do mês atual.
+    var payoffDate: Date? {
+        guard remainingInstallments > 0 else { return nil }
+        let cal = Calendar.current
+        let now = Date()
+        guard let base = cal.date(from: cal.dateComponents([.year, .month], from: now)),
+              let target = cal.date(byAdding: .month, value: remainingInstallments - 1, to: base)
+        else { return nil }
+        var comps = cal.dateComponents([.year, .month], from: target)
+        comps.day = min(dueDay, 28)
+        return cal.date(from: comps)
+    }
+}
