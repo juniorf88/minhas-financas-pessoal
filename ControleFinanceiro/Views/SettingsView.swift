@@ -24,6 +24,16 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Perfil") {
+                    HStack(spacing: 16) {
+                        ProfileAvatarView(size: 64)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(userName.isEmpty ? "Perfil" : userName)
+                                .itemTitleStyle()
+                            Text("Foto apenas neste aparelho. Toque para trocar ou remover.")
+                                .captionStyle()
+                        }
+                    }
+                    .padding(.vertical, 4)
                     TextField("Seu nome", text: $userName)
                 }
 
@@ -37,7 +47,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Travar o app ao sair", isOn: $lockEnabled)
+                    Toggle("Trava ao sair", isOn: $lockEnabled)
                     if lockEnabled {
                         if let biometry = AppLock.biometryName {
                             Toggle("Usar \(biometry)", isOn: $useBiometrics)
@@ -53,7 +63,7 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text("Login / trava local")
+                    Text("Acesso")
                 } footer: {
                     Text("É uma trava deste aparelho (Face ID/Touch ID ou PIN guardado no Keychain). Não é conta em servidor — não há backend.")
                 }
@@ -62,12 +72,12 @@ struct SettingsView: View {
                     Button {
                         exportBackup()
                     } label: {
-                        Label("Exportar backup (JSON)", systemImage: "square.and.arrow.up")
+                        Label("Exportar em JSON", systemImage: "square.and.arrow.up")
                     }
                     Button {
                         showingImport = true
                     } label: {
-                        Label("Importar backup", systemImage: "square.and.arrow.down")
+                        Label("Importar arquivo", systemImage: "square.and.arrow.down")
                     }
                 } header: {
                     Text("Backup e restauração")
@@ -91,9 +101,9 @@ struct SettingsView: View {
                           defaultFilename: BackupService.suggestedFileName) { result in
                 switch result {
                 case .success:
-                    message = "Backup exportado com sucesso."
+                    message = "Backup exportado."
                 case .failure(let error):
-                    message = "Não consegui exportar: \(error.localizedDescription)"
+                    message = "Falha ao exportar: \(error.localizedDescription)"
                 }
             }
             .fileImporter(isPresented: $showingImport,
@@ -106,19 +116,19 @@ struct SettingsView: View {
                         pendingImportData = data
                         showingImportConfirm = true
                     } else {
-                        message = "Não consegui ler o arquivo selecionado."
+                        message = "Falha na leitura do arquivo."
                     }
                 case .failure(let error):
-                    message = "Importação cancelada ou falhou: \(error.localizedDescription)"
+                    message = "Falha na importação: \(error.localizedDescription)"
                 }
             }
-            .confirmationDialog("Substituir todos os dados atuais pelo backup?",
+            .confirmationDialog("Substituir os dados atuais?",
                                 isPresented: $showingImportConfirm,
                                 titleVisibility: .visible) {
-                Button("Substituir tudo", role: .destructive) { importBackup() }
+                Button("Substituir", role: .destructive) { importBackup() }
                 Button("Cancelar", role: .cancel) { pendingImportData = nil }
             } message: {
-                Text("Contas, lançamentos, fixas, cartão, investimentos e empréstimos atuais serão apagados e substituídos pelos do arquivo.")
+                Text("Os dados atuais serão apagados e substituídos pelos do arquivo.")
             }
             .sheet(isPresented: $showingPINSetup) {
                 PINSetupView {
@@ -137,7 +147,7 @@ struct SettingsView: View {
             exportDocument = BackupDocument(data: data)
             showingExport = true
         } catch {
-            message = "Não consegui gerar o backup: \(error.localizedDescription)"
+            message = "Falha ao gerar o backup: \(error.localizedDescription)"
         }
     }
 
@@ -149,7 +159,7 @@ struct SettingsView: View {
             if !backup.userName.isEmpty { userName = backup.userName }
             message = "Backup restaurado (exportado em \(backup.exportedAt.formatted(.dateTime.day().month().year().locale(Locale(identifier: "pt_BR")))))."
         } catch {
-            message = "Arquivo inválido ou corrompido — nada foi alterado. (\(error.localizedDescription))"
+            message = "Arquivo inválido. Nada foi alterado. (\(error.localizedDescription))"
         }
     }
 }
@@ -173,7 +183,7 @@ struct PINSetupView: View {
                     .keyboardType(.numberPad)
                     #endif
                 if let error {
-                    Text(error).foregroundStyle(.red).font(.subheadline)
+                    Text(error).foregroundStyle(Theme.dangerText).font(.subheadline)
                 }
             }
             .navigationTitle("Definir PIN")

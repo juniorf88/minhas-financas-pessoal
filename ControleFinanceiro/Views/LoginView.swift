@@ -6,7 +6,7 @@ struct WelcomeView: View {
     @State private var name = ""
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: DS.spaceL) {
             Spacer()
             Image(systemName: "chart.line.uptrend.xyaxis.circle.fill")
                 .font(.system(size: 76))
@@ -15,7 +15,7 @@ struct WelcomeView: View {
                 Text("Controle Financeiro")
                     .font(.largeTitle.weight(.bold))
                 Text("Suas contas, cartão, despesas, investimentos e dívidas num lugar só — neste aparelho, sem conta em servidor.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryText)
                     .multilineTextAlignment(.center)
             }
             TextField("Como você quer ser chamado?", text: $name)
@@ -29,13 +29,12 @@ struct WelcomeView: View {
             } label: {
                 Text("Começar")
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
+                                }
             .primaryButton()
             .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             Spacer()
         }
-        .padding(28)
+        .padding(DS.spaceL)
         .frame(maxWidth: 480)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .appBackground()
@@ -53,16 +52,16 @@ struct LoginView: View {
     @State private var triedBiometrics = false
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: DS.spaceL) {
             Spacer()
             Image(systemName: "lock.shield.fill")
                 .font(.system(size: 64))
                 .foregroundStyle(Theme.mainGradient)
             VStack(spacing: 6) {
                 Text(userName.isEmpty ? "Bem-vindo de volta" : "Olá, \(userName)")
-                    .font(.title.weight(.bold))
+                    .screenTitleStyle()
                 Text("Desbloqueie para ver suas finanças.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryText)
             }
 
             if useBiometrics, let biometry = AppLock.biometryName {
@@ -72,8 +71,7 @@ struct LoginView: View {
                     Label("Usar \(biometry)",
                           systemImage: biometry == "Face ID" ? "faceid" : "touchid")
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
+                                        }
                 .primaryButton()
             }
 
@@ -93,14 +91,14 @@ struct LoginView: View {
             }
 
             if let error {
-                Text(error).foregroundStyle(.red).font(.subheadline)
+                Text(error).foregroundStyle(Theme.dangerText).font(.subheadline)
             }
 
-            Text("Trava local deste aparelho — não é conta em servidor.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("Trava local, sem conta em servidor.")
+                .captionStyle()
             Spacer()
         }
-        .padding(28)
+        .padding(DS.spaceL)
         .frame(maxWidth: 440)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .appBackground()

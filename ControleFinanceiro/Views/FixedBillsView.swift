@@ -42,17 +42,12 @@ struct FixedBillsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Contas fixas").font(.title2.weight(.bold))
-                        Text("Compromissos que se repetem todo mês")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ScreenHeader(title: "Contas fixas", subtitle: "Compromissos mensais") {
                     Button { showingNew = true } label: {
-                        Label("Nova fixa", systemImage: "plus")
+                        Label("Adicionar", systemImage: "plus")
                     }
                     .primaryButton()
+                    .accessibilityLabel("Adicionar conta fixa")
                 }
 
                 summaryCard
@@ -65,7 +60,7 @@ struct FixedBillsView: View {
                 if bills.isEmpty {
                     EmptyStateView(icon: "calendar.badge.clock",
                                    title: "Nenhuma conta fixa",
-                                   message: "Cadastre aluguel, internet, assinaturas e outros compromissos mensais.")
+                                   message: "Aluguel, internet, assinaturas e outros compromissos mensais.")
                 } else if filtered.isEmpty {
                     EmptyStateView(icon: "checkmark.circle",
                                    title: "Nada por aqui",
@@ -76,7 +71,7 @@ struct FixedBillsView: View {
                     }
                 }
             }
-            .padding()
+            .padding(DS.screenPadding)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
@@ -91,34 +86,33 @@ struct FixedBillsView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 16) {
                 summaryItem("Total do mês", totalMonth, color: .primary)
-                summaryItem("Já pago", paidTotal, color: Theme.deepGreen)
-                summaryItem("Falta pagar", totalMonth - paidTotal, color: .red)
+                summaryItem("Já pago", paidTotal, color: Theme.accentText)
+                summaryItem("Falta pagar", totalMonth - paidTotal, color: Theme.dangerText)
             }
             ProgressView(value: totalMonth > 0 ? paidTotal / totalMonth : 0)
-                .tint(Theme.vividGreen)
+                .tint(Theme.accentText)
             Text(totalMonth > 0
                  ? "\(Int((paidTotal / totalMonth * 100).rounded()))% pago"
                  : "0% pago")
-                .font(.caption).foregroundStyle(.secondary)
+                .captionStyle()
         }
-        .padding(18)
-        .glassCard()
+        .appCard()
     }
 
     private func summaryItem(_ title: String, _ value: Double, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).captionStyle()
             Text(money(value, hidden: hideValues))
-                .font(.headline).foregroundStyle(color)
+                .valueStyle().foregroundStyle(color)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func statusBadge(_ bill: FixedBill) -> (String, Color) {
-        if isPaid(bill) { return ("✓ Pago", Theme.deepGreen) }
-        if bill.dueDay == today { return ("Vence hoje", .red) }
-        if bill.dueDay < today { return ("Atrasada · dia \(bill.dueDay)", .red) }
-        return ("A vencer · dia \(bill.dueDay)", .orange)
+        if isPaid(bill) { return ("✓ Pago", Theme.accentText) }
+        if bill.dueDay == today { return ("Vence hoje", Theme.dangerText) }
+        if bill.dueDay < today { return ("Atrasada · dia \(bill.dueDay)", Theme.dangerText) }
+        return ("A vencer · dia \(bill.dueDay)", Theme.warningText)
     }
 
     private func billRow(_ bill: FixedBill) -> some View {
@@ -129,8 +123,9 @@ struct FixedBillsView: View {
                 togglePaid(bill)
             } label: {
                 Image(systemName: isPaid(bill) ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(isPaid(bill) ? Theme.vividGreen : .secondary)
+                     .font(.system(size: 24, weight: .semibold))
+                    .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
+                    .foregroundStyle(isPaid(bill) ? Theme.accentText : Theme.secondaryText)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isPaid(bill) ? "Desmarcar pagamento" : "Marcar como pago")
@@ -142,26 +137,26 @@ struct FixedBillsView: View {
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(bill.name).fontWeight(.medium)
+                Text(bill.name).itemTitleStyle()
                 Text([bill.category, accountName].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
-                Text(badge.0)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(badge.1)
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background(badge.1.opacity(0.14), in: Capsule())
+                    .captionStyle()
+                StatusChip(text: badge.0, color: badge.1)
             }
             Spacer()
-            Text(money(bill.amount, hidden: hideValues)).fontWeight(.semibold)
-            Menu {
-                Button("Editar", systemImage: "pencil") { editing = bill }
-                Button("Excluir", systemImage: "trash", role: .destructive) {
-                    context.delete(bill)
+            Text(money(bill.amount, hidden: hideValues)).itemTitleStyle().monospacedDigit()
+            HStack(spacing: 0) {
+                Button { editing = bill } label: {
+                    Image(systemName: "pencil").iconActionStyle()
                 }
-            } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("Editar conta fixa \(bill.name)")
+                Button { context.delete(bill) } label: {
+                    Image(systemName: "trash").iconActionStyle()
+                }
+                .foregroundStyle(Theme.dangerText)
+                .accessibilityLabel("Excluir conta fixa \(bill.name)")
+            }
         }
-        .padding(14)
-        .glassCard()
+        .appCard()
     }
 
     private func togglePaid(_ bill: FixedBill) {
@@ -194,6 +189,7 @@ struct FixedBillFormView: View {
     @State private var category = "Moradia"
     @State private var amountText = ""
     @State private var dueDay = 10
+    @State private var dueDayValid = true
     @State private var accountID: UUID?
 
     var body: some View {
@@ -207,20 +203,20 @@ struct FixedBillFormView: View {
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif
-                Stepper("Vence dia \(dueDay)", value: $dueDay, in: 1...31)
+                DayField(label: "Vencimento", day: $dueDay, isValid: $dueDayValid)
                 Picker("Conta", selection: $accountID) {
                     Text("Sem conta").tag(UUID?.none)
                     ForEach(accounts) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
             }
-            .navigationTitle(bill == nil ? "Nova conta fixa" : "Editar conta fixa")
+            .navigationTitle(bill == nil ? "Adicionar conta fixa" : "Editar conta fixa")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Salvar") { save() }
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !dueDayValid)
                 }
             }
             .onAppear {

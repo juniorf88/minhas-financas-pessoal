@@ -35,6 +35,31 @@ enum LoanType: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum CardFormat: String, CaseIterable, Identifiable {
+    case fisico = "Físico"
+    case digital = "Digital"
+    var id: String { rawValue }
+    var icon: String { self == .fisico ? "creditcard.fill" : "iphone" }
+}
+
+enum CardBrand: String, CaseIterable, Identifiable {
+    case visa = "Visa"
+    case mastercard = "Mastercard"
+    case elo = "Elo"
+    case amex = "Amex"
+    case outra = "Outra"
+    var id: String { rawValue }
+
+    var shortName: String { rawValue }
+
+    /// Bandeira antiga removida das opções vira "Outra", sem quebrar.
+    static func fromStored(_ raw: String) -> CardBrand? {
+        if raw == "Hipercard" { return .outra }
+        if raw == "American Express" { return .amex }
+        return CardBrand(rawValue: raw)
+    }
+}
+
 let expenseCategories = ["Mercado", "Transporte", "Moradia", "Saúde", "Lazer",
                          "Assinaturas", "Educação", "Dívidas", "Outros"]
 
@@ -130,6 +155,10 @@ final class FixedPayment {
     }
 }
 
+/// Cartão de crédito. Antes era configuração única; agora cada
+/// registro é um cartão (vários por usuário). Campos novos têm
+/// default para migração leve dos dados existentes: registros
+/// antigos mantêm o dia de fechamento informado.
 @Model
 final class CardConfig {
     var id: UUID = UUID()
@@ -137,14 +166,34 @@ final class CardConfig {
     var limit: Double = 0
     var closingDay: Int = 17
     var dueDay: Int = 24
+    /// Fechamento é opcional: nem sempre o usuário sabe o dia.
+    var hasClosingDay: Bool = true
+    var createdAt: Date = Date()
+    /// Físico ou digital. Default para migração leve.
+    var formatRaw: String = CardFormat.fisico.rawValue
+    /// Só os 4 últimos dígitos, opcional. Nunca o número completo.
+    var lastDigits: String = ""
+    /// Bandeira opcional; vazio = não informada.
+    var brandRaw: String = ""
 
-    init(name: String, limit: Double, closingDay: Int, dueDay: Int) {
+    init(name: String, limit: Double, closingDay: Int, dueDay: Int,
+         hasClosingDay: Bool = true,
+         format: CardFormat = .fisico, lastDigits: String = "",
+         brand: CardBrand? = nil) {
         self.id = UUID()
         self.name = name
         self.limit = limit
         self.closingDay = min(max(closingDay, 1), 31)
         self.dueDay = min(max(dueDay, 1), 31)
+        self.hasClosingDay = hasClosingDay
+        self.createdAt = Date()
+        self.formatRaw = format.rawValue
+        self.lastDigits = lastDigits
+        self.brandRaw = brand?.rawValue ?? ""
     }
+
+    var format: CardFormat { CardFormat(rawValue: formatRaw) ?? .fisico }
+    var brand: CardBrand? { CardBrand.fromStored(brandRaw) }
 }
 
 @Model
@@ -155,14 +204,19 @@ final class CardPurchase {
     var installments: Int = 1
     var paidInstallments: Int = 0
     var purchaseDate: Date = Date()
+    /// Cartão da compra. Nil = compra antiga, de quando havia um
+    /// cartão só; ela conta para o primeiro cartão cadastrado.
+    var cardID: UUID?
 
-    init(desc: String, totalAmount: Double, installments: Int, purchaseDate: Date = Date()) {
+    init(desc: String, totalAmount: Double, installments: Int,
+         purchaseDate: Date = Date(), cardID: UUID? = nil) {
         self.id = UUID()
         self.desc = desc
         self.totalAmount = totalAmount
         self.installments = max(installments, 1)
         self.paidInstallments = 0
         self.purchaseDate = purchaseDate
+        self.cardID = cardID
     }
 
     var installmentValue: Double {

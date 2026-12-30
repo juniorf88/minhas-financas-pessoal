@@ -17,23 +17,18 @@ struct LoansView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Empréstimos").font(.title2.weight(.bold))
-                        Text("Saldo devedor, parcelas e previsão de quitação")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ScreenHeader(title: "Empréstimos", subtitle: "Parcelas e quitação") {
                     Button { showingNew = true } label: {
-                        Label("Novo empréstimo", systemImage: "plus")
+                        Label("Adicionar", systemImage: "plus")
                     }
                     .primaryButton()
+                    .accessibilityLabel("Adicionar empréstimo")
                 }
 
                 if loans.isEmpty {
                     EmptyStateView(icon: "doc.text",
-                                   title: "Nenhum empréstimo cadastrado",
-                                   message: "Cadastre consignados, financiamentos ou empréstimos pessoais para acompanhar o saldo devedor.")
+                                   title: "Nenhuma dívida",
+                                   message: "Consignados, financiamentos e empréstimos pessoais.")
                 } else {
                     summaryCard
                     ForEach(loans) { loan in
@@ -41,7 +36,7 @@ struct LoansView: View {
                     }
                 }
             }
-            .padding()
+            .padding(DS.screenPadding)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
@@ -55,68 +50,67 @@ struct LoansView: View {
     private var summaryCard: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Total em dívidas").font(.caption).foregroundStyle(.secondary)
-                Text(money(totalDebt, hidden: hideValues)).font(.title3.weight(.bold))
+                Text("Total devido").captionStyle()
+                Text(money(totalDebt, hidden: hideValues)).valueStyle()
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Parcelas por mês").font(.caption).foregroundStyle(.secondary)
-                Text(money(monthlyTotal, hidden: hideValues)).font(.title3.weight(.bold))
+                Text("Parcelas por mês").captionStyle()
+                Text(money(monthlyTotal, hidden: hideValues)).valueStyle()
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("Ativos").font(.caption).foregroundStyle(.secondary)
-                Text("\(activeLoans.count)").font(.title3.weight(.bold))
+                Text("Ativos").captionStyle()
+                Text("\(activeLoans.count)").valueStyle()
             }
             Spacer()
         }
-        .padding(18)
-        .glassCard()
+        .appCard()
     }
 
     private func loanCard(_ loan: Loan) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text(loan.name).font(.headline)
-                Text(loan.type.rawValue)
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Theme.vividGreen.opacity(0.16), in: Capsule())
+                Text(loan.name).itemTitleStyle()
+                StatusChip(text: loan.type.rawValue)
                 Spacer()
-                Menu {
-                    Button("Editar", systemImage: "pencil") { editing = loan }
-                    Button("Excluir", systemImage: "trash", role: .destructive) {
-                        context.delete(loan)
+                HStack(spacing: 0) {
+                    Button { editing = loan } label: {
+                        Image(systemName: "pencil").iconActionStyle()
                     }
-                } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("Editar empréstimo \(loan.name)")
+                    Button { context.delete(loan) } label: {
+                        Image(systemName: "trash").iconActionStyle()
+                    }
+                    .foregroundStyle(Theme.dangerText)
+                    .accessibilityLabel("Excluir empréstimo \(loan.name)")
+                }
             }
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Saldo devedor").font(.caption).foregroundStyle(.secondary)
+                    Text("Saldo devedor").captionStyle()
                     Text(money(loan.remainingBalance, hidden: hideValues))
-                        .font(.title3.weight(.bold))
+                        .valueStyle()
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(loan.paidInstallments) de \(loan.totalInstallments) parcelas")
                         .font(.subheadline)
                     Text("\(money(loan.installmentAmount, hidden: hideValues))/mês · vence dia \(loan.dueDay)")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .captionStyle()
                 }
             }
 
             ProgressView(value: loan.paidPercent, total: 100)
-                .tint(Theme.vividGreen)
+                .tint(Theme.accentText)
             HStack {
                 Text("\(Int(loan.paidPercent.rounded()))% quitado")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .captionStyle()
                 Spacer()
                 if loan.isFinished {
-                    Label("Quitado", systemImage: "checkmark.seal.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.deepGreen)
+                    StatusChip(text: "Quitado", icon: "checkmark.seal.fill")
                 } else if let payoff = loan.payoffDate {
-                    Text("Quitação prevista: \(payoff.monthYearText)")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Quitação: \(payoff.monthYearText)")
+                        .captionStyle()
                 }
             }
 
@@ -142,8 +136,7 @@ struct LoansView: View {
                 }
             }
         }
-        .padding(16)
-        .glassCard()
+        .appCard()
     }
 }
 
@@ -159,6 +152,7 @@ struct LoanFormView: View {
     @State private var totalInstallments = 12
     @State private var paidInstallments = 0
     @State private var dueDay = 10
+    @State private var dueDayValid = true
     @State private var rateText = ""
 
     var body: some View {
@@ -168,7 +162,7 @@ struct LoanFormView: View {
                 Picker("Tipo", selection: $type) {
                     ForEach(LoanType.allCases) { Text($0.rawValue).tag($0) }
                 }
-                TextField("Valor total contratado (R$)", text: $totalText)
+                TextField("Valor contratado (R$)", text: $totalText)
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif
@@ -176,24 +170,24 @@ struct LoanFormView: View {
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif
-                Stepper("Total de parcelas: \(totalInstallments)",
+                Stepper("Total: \(totalInstallments)",
                         value: $totalInstallments, in: 1...120)
-                Stepper("Parcelas já pagas: \(paidInstallments)",
+                Stepper("Parcelas pagas: \(paidInstallments)",
                         value: $paidInstallments, in: 0...120)
-                Stepper("Vence dia \(dueDay)", value: $dueDay, in: 1...31)
-                TextField("Taxa de juros ao mês % (opcional)", text: $rateText)
+                DayField(label: "Vencimento", day: $dueDay, isValid: $dueDayValid)
+                TextField("Juros ao mês % (opcional)", text: $rateText)
                     #if os(iOS)
                     .keyboardType(.decimalPad)
                     #endif
             }
-            .navigationTitle(loan == nil ? "Novo empréstimo" : "Editar empréstimo")
+            .navigationTitle(loan == nil ? "Adicionar empréstimo" : "Editar empréstimo")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Salvar") { save() }
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !dueDayValid)
                 }
             }
             .onAppear {

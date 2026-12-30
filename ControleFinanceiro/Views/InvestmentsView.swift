@@ -30,29 +30,24 @@ struct InvestmentsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Investimentos").font(.title2.weight(.bold))
-                        Text("Cotações via Yahoo Finance")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                ScreenHeader(title: "Investimentos", subtitle: "Cotações via Yahoo Finance") {
                     Button { showingNew = true } label: {
-                        Label("Novo ativo", systemImage: "plus")
+                        Label("Adicionar", systemImage: "plus")
                     }
                     .primaryButton()
+                    .accessibilityLabel("Adicionar ativo")
                 }
 
                 if investments.isEmpty {
                     EmptyStateView(icon: "chart.line.uptrend.xyaxis",
                                    title: "Carteira vazia",
-                                   message: "Cadastre ações, FIIs, renda fixa ou Tesouro. Ações e FIIs puxam o preço do Yahoo Finance.")
+                                   message: "Ações, FIIs, renda fixa e Tesouro. Preço via Yahoo Finance.")
                 } else {
                     summaryCard
                     HStack {
                         if let lastUpdate {
                             Text("Atualizado \(lastUpdate.formatted(.dateTime.day().month().hour().minute().locale(Locale(identifier: "pt_BR"))))")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .captionStyle()
                         }
                         Spacer()
                         Button {
@@ -69,14 +64,14 @@ struct InvestmentsView: View {
                     }
                     if let refreshMessage {
                         Text(refreshMessage)
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.caption).foregroundStyle(Theme.warningText)
                     }
                     ForEach(investments) { investment in
                         investmentRow(investment)
                     }
                 }
             }
-            .padding()
+            .padding(DS.screenPadding)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
@@ -97,14 +92,14 @@ struct InvestmentsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Valor atual").font(.caption).foregroundStyle(.secondary)
+                    Text("Valor atual").captionStyle()
                     Text(money(totalValue, hidden: hideValues))
-                        .font(.title.weight(.bold))
+                        .valueStyle(large: true)
                     Text("Investido: \(money(totalInvested, hidden: hideValues))")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .secondaryStyle()
                     Text("\(totalResult >= 0 ? "+" : "")\(money(totalResult, hidden: hideValues)) (\(percentText(totalResultPercent)))")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(totalResult >= 0 ? Theme.deepGreen : .red)
+                        .foregroundStyle(totalResult >= 0 ? Theme.accentText : Theme.dangerText)
                 }
                 Spacer()
                 if byType.count > 1 {
@@ -119,8 +114,7 @@ struct InvestmentsView: View {
                 }
             }
         }
-        .padding(18)
-        .glassCard()
+        .appCard()
     }
 
     private func investmentRow(_ investment: Investment) -> some View {
@@ -129,22 +123,19 @@ struct InvestmentsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(investment.ticker.isEmpty ? investment.name : investment.ticker)
-                        .font(.headline)
-                    Text(investment.type.rawValue)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Theme.vividGreen.opacity(0.16), in: Capsule())
+                        .itemTitleStyle()
+                    StatusChip(text: investment.type.rawValue)
                     if let change = investment.dayChangePercent {
                         Text("\(percentText(change)) hoje")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(change >= 0 ? Theme.deepGreen : .red)
+                            .foregroundStyle(change >= 0 ? Theme.accentText : Theme.dangerText)
                     }
                 }
                 if !investment.ticker.isEmpty, investment.name != investment.ticker {
-                    Text(investment.name).font(.caption).foregroundStyle(.secondary)
+                    Text(investment.name).captionStyle()
                 }
                 Text("\(investment.quantity.formatted(.number.locale(Locale(identifier: "pt_BR")))) × \(money(investment.currentPrice, hidden: hideValues)) · PM \(money(investment.averagePrice, hidden: hideValues))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .captionStyle()
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 3) {
@@ -152,19 +143,23 @@ struct InvestmentsView: View {
                     .fontWeight(.semibold)
                 Text("\(investment.result >= 0 ? "+" : "")\(money(investment.result, hidden: hideValues)) (\(percentText(investment.resultPercent)))")
                     .font(.caption)
-                    .foregroundStyle(investment.result >= 0 ? Theme.deepGreen : .red)
+                    .foregroundStyle(investment.result >= 0 ? Theme.accentText : Theme.dangerText)
                 Text("\(share.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "pt_BR"))))% da carteira")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .captionStyle()
             }
-            Menu {
-                Button("Editar", systemImage: "pencil") { editing = investment }
-                Button("Excluir", systemImage: "trash", role: .destructive) {
-                    context.delete(investment)
+            HStack(spacing: 0) {
+                Button { editing = investment } label: {
+                    Image(systemName: "pencil").iconActionStyle()
                 }
-            } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel("Editar ativo \(investment.name)")
+                Button { context.delete(investment) } label: {
+                    Image(systemName: "trash").iconActionStyle()
+                }
+                .foregroundStyle(Theme.dangerText)
+                .accessibilityLabel("Excluir ativo \(investment.name)")
+            }
         }
-        .padding(14)
-        .glassCard()
+        .appCard()
     }
 
     private func refreshPrices() async {
@@ -185,7 +180,7 @@ struct InvestmentsView: View {
         }
         isRefreshing = false
         if failures > 0 {
-            refreshMessage = "Não consegui atualizar \(failures) ativo(s) agora — mantive o último preço. Você pode editar manualmente."
+            refreshMessage = "Falha na atualização de \(failures) ativo(s). Último preço mantido; edição manual disponível."
         }
     }
 }
@@ -233,10 +228,10 @@ struct InvestmentFormView: View {
                                     HStack {
                                         Text(result.displaySymbol).fontWeight(.semibold)
                                         Text(result.exchange)
-                                            .font(.caption).foregroundStyle(.secondary)
+                                            .captionStyle()
                                     }
                                     Text(result.name)
-                                        .font(.caption).foregroundStyle(.secondary)
+                                        .captionStyle()
                                         .lineLimit(1)
                                 }
                             }
@@ -245,14 +240,14 @@ struct InvestmentFormView: View {
                     }
                 }
 
-                Section("Dados do ativo") {
+                Section("Dados") {
                     TextField(type.usesTicker ? "Nome da empresa/fundo" : "Nome (ex.: CDB Banco X, Tesouro Renda+)",
                               text: $name)
                     TextField("Quantidade", text: $quantityText)
                         #if os(iOS)
                         .keyboardType(.decimalPad)
                         #endif
-                    TextField("Preço médio / valor aplicado por unidade (R$)", text: $averageText)
+                    TextField("Preço médio por unidade (R$)", text: $averageText)
                         #if os(iOS)
                         .keyboardType(.decimalPad)
                         #endif
@@ -261,12 +256,12 @@ struct InvestmentFormView: View {
                         .keyboardType(.decimalPad)
                         #endif
                     if type.usesTicker {
-                        Text("O preço atual é preenchido pelo Yahoo Finance ao selecionar o ativo, mas pode ser editado manualmente.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("Preço do Yahoo Finance ao selecionar o ativo. Edição manual disponível.")
+                            .captionStyle()
                     }
                 }
             }
-            .navigationTitle(investment == nil ? "Novo ativo" : "Editar ativo")
+            .navigationTitle(investment == nil ? "Adicionar ativo" : "Editar ativo")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }

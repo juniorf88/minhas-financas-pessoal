@@ -27,7 +27,7 @@ struct ControleFinanceiroApp: App {
         // exportado/importado (Google Drive / OneDrive via Files).
         let config = ModelConfiguration(schema: schema, cloudKitDatabase: .none)
         guard let resolved = try? ModelContainer(for: schema, configurations: [config]) else {
-            fatalError("Não foi possível criar o banco de dados local.")
+            fatalError("Falha ao criar o banco de dados local.")
         }
         container = resolved
     }

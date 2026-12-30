@@ -104,7 +104,7 @@ enum AppLock {
         do {
             return try await context.evaluatePolicy(
                 .deviceOwnerAuthentication,
-                localizedReason: "Desbloquear o Controle Financeiro")
+                localizedReason: "Desbloquear")
         } catch {
             return false
         }

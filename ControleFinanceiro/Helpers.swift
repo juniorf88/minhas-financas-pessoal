@@ -1,29 +1,100 @@
 import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
-// MARK: - Tema (verde vivo + grafite)
+// MARK: - Tema único (verde profundo + grafite)
+//
+// Regra: verde vivo/neon só como acento fino (gráfico, folha da
+// árvore, indicador). Nunca fundo de botão/badge/card nem texto
+// grande. Botão primário e destaques: gradiente verde profundo
+// (#14532D) → grafite, texto branco, nos dois temas. Nenhuma tela
+// define cor própria: tudo passa pelos tokens abaixo.
 
 enum Theme {
     static let vividGreen = Color(red: 0.18, green: 0.80, blue: 0.44)   // #2ECC71-ish
     static let deepGreen = Color(red: 0.08, green: 0.33, blue: 0.18)    // #14532D
     static let graphite = Color(red: 0.13, green: 0.13, blue: 0.12)     // #22201D
     static let sand = Color(red: 0.97, green: 0.96, blue: 0.94)         // #F7F5EF
+    /// Preto profundo do tema escuro (não é cinza lavado).
+    static let trueBlack = Color(red: 0.02, green: 0.02, blue: 0.02)   // ~#050505
+    /// Grafite dos cards no escuro, com separação clara do fundo.
+    static let darkCard = Color(red: 0.09, green: 0.09, blue: 0.10)    // ~#171719
+    static let darkCardStroke = Color.white.opacity(0.14)
 
+    /// Cor dinâmica por aparência (claro/escuro), sem depender de environment.
+    static func adaptive(light: Color, dark: Color) -> Color {
+        #if os(iOS)
+        return Color(UIColor { traits in
+            traits.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light)
+        })
+        #elseif os(macOS)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? NSColor(dark) : NSColor(light)
+        })
+        #else
+        return light
+        #endif
+    }
+
+    /// Texto secundário com contraste AA nos dois temas.
+    /// (O .secondary do sistema ficava lavado sobre o vidro/gradiente.)
+    static var secondaryText: Color {
+        adaptive(light: Color(red: 0.32, green: 0.33, blue: 0.31),
+                 dark: Color(red: 0.78, green: 0.80, blue: 0.78))
+    }
+
+    /// Verde de texto/ícone: profundo no claro, vivo e legível no escuro.
+    static var accentText: Color {
+        adaptive(light: deepGreen,
+                 dark: Color(red: 0.42, green: 0.80, blue: 0.55))
+    }
+
+    /// Vermelho legível nos dois temas (despesas/alertas).
+    static var dangerText: Color {
+        adaptive(light: Color(red: 0.80, green: 0.08, blue: 0.10),
+                 dark: Color(red: 1.00, green: 0.45, blue: 0.42))
+    }
+
+    /// Gradiente principal aprovado na tela inicial: verde profundo
+    /// → grafite. Usado em botão primário, avatar, cartão selecionado
+    /// e badges, nos dois temas (sem verde neon de fundo).
     static var mainGradient: LinearGradient {
-        LinearGradient(colors: [deepGreen, vividGreen],
+        LinearGradient(colors: [deepGreen, graphite],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    /// Âmbar discreto para avisos (vencimento próximo, preço antigo).
+    static var warningText: Color {
+        adaptive(light: Color(red: 0.62, green: 0.38, blue: 0.05),
+                 dark: Color(red: 0.92, green: 0.70, blue: 0.35))
+    }
+
+    /// Gradiente dos badges de instituição no tema escuro: mesmo tom
+    /// do cartão do box "Suas contas", na versão profunda → grafite
+    /// (legível, sem verde neon competindo com a logo).
+    static var darkBadgeGradient: LinearGradient {
+        LinearGradient(colors: [deepGreen, graphite],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     static func categoryColor(_ category: String) -> Color {
         switch category {
-        case "Mercado": return .green
-        case "Transporte": return .blue
-        case "Moradia": return .orange
-        case "Saúde": return .teal
-        case "Lazer": return .indigo
-        case "Assinaturas": return .cyan
-        case "Educação": return .mint
-        case "Dívidas": return .red
-        default: return .gray
+        // Paleta de categorias discreta, sem cores neon do sistema.
+        case "Mercado": return Color(red: 0.16, green: 0.45, blue: 0.25)
+        case "Transporte": return Color(red: 0.25, green: 0.38, blue: 0.55)
+        case "Moradia": return Color(red: 0.65, green: 0.38, blue: 0.22)
+        case "Saúde": return Color(red: 0.15, green: 0.45, blue: 0.42)
+        case "Lazer": return Color(red: 0.55, green: 0.38, blue: 0.20)
+        case "Assinaturas": return Color(red: 0.35, green: 0.45, blue: 0.52)
+        case "Educação": return Color(red: 0.42, green: 0.50, blue: 0.22)
+        case "Dívidas": return Color(red: 0.70, green: 0.20, blue: 0.18)
+        default: return secondaryText
         }
     }
 
@@ -39,6 +110,323 @@ enum Theme {
         case "Dívidas": return "creditcard.fill"
         default: return "tag.fill"
         }
+    }
+}
+
+// MARK: - Identidade visual da instituição (badge)
+//
+// Logo oficial carregada em tempo de execução a partir do domínio
+// oficial da instituição (favicon público do site oficial, via
+// serviço de favicons do Google), com cache em memória e disco.
+// Nada de asset de marca embutido no repositório público. Enquanto
+// carrega, offline ou instituição desconhecida: fallback imediato
+// para o badge de cor + monograma. Conta em dinheiro/carteira usa
+// ícone de carteira (SF Symbol).
+
+struct InstitutionBadge: View {
+    let account: Account
+    var size: CGFloat = 40
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// Prévia ao vivo (ex.: formulário "Adicionar conta"): monta uma
+    /// conta transitória, sem inserir no SwiftData, só para o badge
+    /// reconhecer a instituição pelo nome digitado.
+    init(name: String, type: AccountType, size: CGFloat = 40) {
+        self.account = Account(name: name, type: type, initialBalance: 0)
+        self.size = size
+    }
+
+    init(account: Account, size: CGFloat = 40) {
+        self.account = account
+        self.size = size
+    }
+
+    private var isDark: Bool { colorScheme == .dark }
+
+    private var normalized: String {
+        account.name.folding(options: .diacriticInsensitive,
+                             locale: Locale(identifier: "pt_BR")).lowercased()
+    }
+
+    private var isWallet: Bool {
+        account.type == .dinheiro || normalized.contains("carteira")
+    }
+
+    /// Domínio oficial da instituição, para carregar a logo em runtime.
+    private var officialDomain: String? {
+        let n = normalized
+        func has(_ terms: [String]) -> Bool { terms.contains { n.contains($0) } }
+        switch true {
+        case has(["itau"]): return "itau.com.br"
+        case has(["bradesco"]): return "bradesco.com.br"
+        case has(["banco do brasil"]) || n == "bb": return "bb.com.br"
+        case has(["caixa"]): return "caixa.gov.br"
+        case has(["santander"]): return "santander.com.br"
+        case has(["nubank", "nu pagamentos"]) || n == "nu": return "nubank.com.br"
+        case has(["inter"]): return "bancointer.com.br"
+        case has(["c6"]): return "c6bank.com.br"
+        case has(["picpay"]): return "picpay.com"
+        case has(["mercado pago", "mercadopago"]): return "mercadopago.com.br"
+        case has(["recargapay"]): return "recargapay.com.br"
+        case has(["btg"]): return "btgpactual.com"
+        case has(["xp"]): return "xpi.com.br"
+        case has(["genial"]): return "genialinvestimentos.com.br"
+        case has(["pagbank", "pagseguro"]): return "pagbank.com.br"
+        case has(["neon"]): return "neon.com.br"
+        case has(["will bank"]) || n == "will": return "willbank.com.br"
+        case has(["original"]): return "original.com.br"
+        case has(["safra"]): return "safra.com.br"
+        case has(["sicoob"]): return "sicoob.com.br"
+        case has(["sicredi"]): return "sicredi.com.br"
+        case has(["banrisul"]): return "banrisul.com.br"
+        case has(["stone"]): return "stone.com.br"
+        case has(["efi", "gerencianet"]): return "sejaefi.com.br"
+        default: return nil
+        }
+    }
+
+    /// (monograma, cor de fundo, cor do texto) — fallback offline.
+    private var style: (String, Color, Color) {
+        let n = normalized
+        func has(_ terms: [String]) -> Bool { terms.contains { n.contains($0) } }
+        switch true {
+        case has(["inter"]):
+            return ("inter", Color(red: 1.00, green: 0.48, blue: 0.00), .white)
+        case has(["itau"]):
+            return ("itau", Color(red: 0.00, green: 0.18, blue: 0.53), .white)
+        case has(["nubank", "nu pagamentos"]) || n == "nu":
+            return ("nu", Color(red: 0.51, green: 0.07, blue: 0.82), .white)
+        case has(["caixa"]):
+            return ("caixa", Color(red: 0.00, green: 0.36, blue: 0.71), .white)
+        case has(["bradesco"]):
+            return ("bradesco", Color(red: 0.80, green: 0.00, blue: 0.18), .white)
+        case has(["santander"]):
+            return ("santander", Color(red: 0.93, green: 0.00, blue: 0.00), .white)
+        case has(["banco do brasil"]) || n == "bb":
+            return ("bb", Color(red: 0.99, green: 0.87, blue: 0.00),
+                    Color(red: 0.00, green: 0.20, blue: 0.55))
+        case has(["recargapay"]):
+            return ("recarga", Color(red: 0.00, green: 0.55, blue: 0.38), .white)
+        case has(["c6"]):
+            return ("c6", Color.black, .white)
+        case has(["btg"]):
+            return ("btg", Color(red: 0.00, green: 0.10, blue: 0.35), .white)
+        case has(["genial"]):
+            return ("genial", Color(red: 0.10, green: 0.10, blue: 0.35), .white)
+        case has(["xp"]):
+            return ("xp", Color.black, Color(red: 0.85, green: 0.70, blue: 0.25))
+        case has(["picpay"]):
+            return ("picpay", Color(red: 0.10, green: 0.60, blue: 0.30), .white)
+        case has(["mercado pago", "mercadopago"]):
+            return ("mp", Color(red: 0.00, green: 0.62, blue: 0.90), .white)
+        case has(["sicoob"]):
+            return ("sicoob", Color(red: 0.00, green: 0.45, blue: 0.35), .white)
+        case has(["sicredi"]):
+            return ("sicredi", Color(red: 0.35, green: 0.65, blue: 0.20), .white)
+        case has(["pagbank", "pagseguro"]):
+            return ("pagbank", Color(red: 0.00, green: 0.58, blue: 0.32), .white)
+        case has(["neon"]):
+            return ("neon", Color(red: 0.00, green: 0.60, blue: 0.68),
+                    Color(red: 0.00, green: 0.15, blue: 0.25))
+        case has(["will bank"]) || n == "will":
+            return ("will", Color(red: 1.00, green: 0.85, blue: 0.00),
+                    Color(red: 0.10, green: 0.10, blue: 0.10))
+        case has(["original"]):
+            return ("original", Color(red: 0.00, green: 0.55, blue: 0.30), .white)
+        case has(["safra"]):
+            return ("safra", Color(red: 0.00, green: 0.20, blue: 0.45), .white)
+        case has(["banrisul"]):
+            return ("banrisul", Color(red: 0.00, green: 0.35, blue: 0.65), .white)
+        case has(["stone"]):
+            return ("stone", Color(red: 0.00, green: 0.55, blue: 0.32), .white)
+        case has(["efi", "gerencianet"]):
+            return ("efi", Color(red: 0.95, green: 0.45, blue: 0.05), .white)
+        default:
+            let initial = account.name.trimmingCharacters(in: .whitespaces).first
+                .map { String($0).lowercased() } ?? "?"
+            return (initial, Theme.deepGreen, .white)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if isWallet {
+                Image(systemName: "wallet.bifold.fill")
+                    .font(.system(size: size * 0.46, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background {
+                        RoundedRectangle(cornerRadius: size * 0.28,
+                                         style: .continuous)
+                            .fill(isDark
+                                  ? AnyShapeStyle(Theme.darkBadgeGradient)
+                                  : AnyShapeStyle(Theme.graphite))
+                    }
+            } else if let domain = officialDomain {
+                InstitutionLogoView(domain: domain, size: size) {
+                    fallbackBadge
+                }
+            } else {
+                fallbackBadge
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Badge cor + monograma: fallback enquanto a logo carrega,
+    /// offline ou instituição desconhecida.
+    private var fallbackBadge: some View {
+                Text(style.0)
+                    .font(.system(size: size * (style.0.count > 4 ? 0.24 : style.0.count > 2 ? 0.30 : 0.40),
+                                  weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(isDark ? Color.white : style.2)
+                    .padding(.horizontal, size * 0.18)
+                    .frame(minWidth: size, minHeight: size)
+                    .background {
+                        RoundedRectangle(cornerRadius: size * 0.28,
+                                         style: .continuous)
+                            .fill(isDark
+                                  ? AnyShapeStyle(Theme.darkBadgeGradient)
+                                  : AnyShapeStyle(style.1))
+                    }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                    )
+    }
+}
+
+// MARK: - Logo oficial em runtime (cache memória + disco)
+
+/// Cache de logos: memória (NSCache) + disco (Caches do app).
+/// A imagem vem do domínio oficial da instituição; nenhum asset
+/// de marca é embutido no app/repositório.
+final class InstitutionLogoCache {
+    static let shared = InstitutionLogoCache()
+    private let memory = NSCache<NSString, NSData>()
+
+    private var cacheDirectory: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("institution-logos", isDirectory: true)
+    }
+
+    private func fileURL(for domain: String) -> URL? {
+        cacheDirectory?.appendingPathComponent(
+            domain.replacingOccurrences(of: ".", with: "_") + ".img")
+    }
+
+    func cachedData(for domain: String) -> Data? {
+        if let data = memory.object(forKey: domain as NSString) {
+            return data as Data
+        }
+        if let url = fileURL(for: domain),
+           let data = try? Data(contentsOf: url), !data.isEmpty {
+            memory.setObject(data as NSData, forKey: domain as NSString)
+            return data
+        }
+        return nil
+    }
+
+    func store(_ data: Data, for domain: String) {
+        memory.setObject(data as NSData, forKey: domain as NSString)
+        guard let directory = cacheDirectory, let url = fileURL(for: domain)
+        else { return }
+        try? FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    func load(domain: String) async -> Data? {
+        if let cached = cachedData(for: domain) { return cached }
+        guard let url = URL(string:
+            "https://www.google.com/s2/favicons?domain=\(domain)&sz=128")
+        else { return nil }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                  !data.isEmpty else { return nil }
+            store(data, for: domain)
+            return data
+        } catch {
+            return nil
+        }
+    }
+}
+
+/// Mostra a logo oficial sobre fundo branco arredondado (legível nos
+/// temas claro e escuro); enquanto carrega ou se falhar, mostra o
+/// fallback (badge cor + monograma) sem salto de layout.
+/// No tema escuro, a logo vai menor sobre plaquinha branca dentro do
+/// gradiente verde profundo → grafite (mesmo tom do cartão de "Suas
+/// contas"): cores neon de algumas logos (ex. RecargaPay) perdem
+/// área e a identificação fica legível. Tamanho total inalterado.
+struct InstitutionLogoView<Fallback: View>: View {
+    let domain: String
+    var size: CGFloat = 40
+    @ViewBuilder var fallback: () -> Fallback
+    @State private var logoData: Data?
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Group {
+            if let logoData, let image = platformImage(from: logoData) {
+                if colorScheme == .dark {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .padding(size * 0.20)
+                        .background(Color.white,
+                                    in: RoundedRectangle(cornerRadius: size * 0.20,
+                                                         style: .continuous))
+                        .padding(size * 0.07)
+                        .frame(width: size, height: size)
+                        .background(Theme.darkBadgeGradient,
+                                    in: RoundedRectangle(cornerRadius: size * 0.28,
+                                                         style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        )
+                } else {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .padding(size * 0.14)
+                        .frame(width: size, height: size)
+                        .background(Color.white,
+                                    in: RoundedRectangle(cornerRadius: size * 0.28,
+                                                         style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                                .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
+                        )
+                }
+            } else {
+                fallback()
+                    .frame(minWidth: size, minHeight: size)
+            }
+        }
+        .task(id: domain) {
+            if let cached = InstitutionLogoCache.shared.cachedData(for: domain) {
+                logoData = cached
+            } else {
+                logoData = await InstitutionLogoCache.shared.load(domain: domain)
+            }
+        }
+    }
+
+    private func platformImage(from data: Data) -> Image? {
+        #if os(iOS)
+        guard let uiImage = UIImage(data: data) else { return nil }
+        return Image(uiImage: uiImage)
+        #elseif os(macOS)
+        guard let nsImage = NSImage(data: data) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        return nil
+        #endif
     }
 }
 
@@ -129,6 +517,13 @@ enum Calc {
         purchases.reduce(0) { $0 + Double($1.remainingInstallments) * $1.installmentValue }
     }
 
+    /// Compras de um cartão. Compras antigas sem cartão (cardID nil)
+    /// contam para o primeiro cartão cadastrado.
+    static func purchases(of card: CardConfig, in purchases: [CardPurchase],
+                          isFirst: Bool) -> [CardPurchase] {
+        purchases.filter { $0.cardID == card.id || ($0.cardID == nil && isFirst) }
+    }
+
     /// Falta pagar no mês: fixas não pagas + fatura + parcelas de empréstimo ativas.
     static func pendingToPay(bills: [FixedBill], payments: [FixedPayment],
                              purchases: [CardPurchase], loans: [Loan],
@@ -138,5 +533,141 @@ enum Calc {
             .reduce(0) { $0 + $1.amount }
         let loanPart = loans.filter { !$0.isFinished }.reduce(0) { $0 + $1.installmentAmount }
         return fixed + currentInvoice(purchases: purchases) + loanPart
+    }
+}
+
+// MARK: - Avatar do perfil (foto local, sem servidor)
+//
+// Foto escolhida da biblioteca/arquivos, redimensionada para ~512px
+// JPEG e guardada localmente (@AppStorage com Data). Sem upload:
+// nada sai do aparelho. Remover volta para a inicial do nome.
+
+struct ProfileAvatarView: View {
+    var size: CGFloat = 48
+    @AppStorage("userName") private var userName = ""
+    @AppStorage("avatarPhotoData") private var avatarPhotoData: Data?
+    @State private var pickerItem: PhotosPickerItem?
+    @State private var showingPhotoPicker = false
+    @State private var showingFileImporter = false
+
+    var body: some View {
+        Menu {
+            Button {
+                showingPhotoPicker = true
+            } label: {
+                Label("Escolher foto", systemImage: "photo.on.rectangle")
+            }
+            Button {
+                showingFileImporter = true
+            } label: {
+                Label("Escolher arquivo", systemImage: "folder")
+            }
+            if avatarPhotoData != nil {
+                Button(role: .destructive) {
+                    avatarPhotoData = nil
+                } label: {
+                    Label("Remover foto", systemImage: "trash")
+                }
+            }
+        } label: {
+            avatarImage
+                .frame(width: max(size, 44), height: max(size, 44))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(avatarPhotoData == nil
+                            ? "Adicionar foto do perfil"
+                            : "Trocar ou remover foto do perfil")
+        .photosPicker(isPresented: $showingPhotoPicker,
+                      selection: $pickerItem, matching: .images)
+        .fileImporter(isPresented: $showingFileImporter,
+                      allowedContentTypes: [.image]) { result in
+            if case .success(let url) = result {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url) {
+                    savePhoto(data)
+                }
+            }
+        }
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    savePhoto(data)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var avatarImage: some View {
+        if let avatarPhotoData, let image = platformImage(from: avatarPhotoData) {
+            image
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Theme.accentText.opacity(0.6), lineWidth: 2))
+        } else {
+            ZStack(alignment: .bottomTrailing) {
+                Text(String(userName.first ?? "J").uppercased())
+                    .font(.system(size: size * 0.42, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(Theme.mainGradient, in: Circle())
+                Image(systemName: "camera.fill")
+                    .font(.system(size: size * 0.24, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(size * 0.10)
+                    .background(Theme.deepGreen, in: Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
+                    .offset(x: 2, y: 2)
+            }
+        }
+    }
+
+    private func platformImage(from data: Data) -> Image? {
+        #if os(iOS)
+        guard let uiImage = UIImage(data: data) else { return nil }
+        return Image(uiImage: uiImage)
+        #elseif os(macOS)
+        guard let nsImage = NSImage(data: data) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        return nil
+        #endif
+    }
+
+    /// Redimensiona para no máximo 512px e salva como JPEG local.
+    private func savePhoto(_ data: Data) {
+        #if os(iOS)
+        guard let source = UIImage(data: data) else { return }
+        let maxSide: CGFloat = 512
+        let scale = min(1, maxSide / max(source.size.width, source.size.height))
+        let target = CGSize(width: source.size.width * scale,
+                            height: source.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: target)
+        let resized = renderer.image { _ in
+            source.draw(in: CGRect(origin: .zero, size: target))
+        }
+        avatarPhotoData = resized.jpegData(compressionQuality: 0.82)
+        #elseif os(macOS)
+        guard let source = NSImage(data: data) else { return }
+        let maxSide: CGFloat = 512
+        let scale = min(1, maxSide / max(source.size.width, source.size.height))
+        let target = NSSize(width: source.size.width * scale,
+                            height: source.size.height * scale)
+        let resized = NSImage(size: target)
+        resized.lockFocus()
+        source.draw(in: NSRect(origin: .zero, size: target),
+                    from: .zero, operation: .copy, fraction: 1)
+        resized.unlockFocus()
+        if let tiff = resized.tiffRepresentation,
+           let bitmap = NSBitmapImageRep(data: tiff) {
+            avatarPhotoData = bitmap.representation(
+                using: .jpeg, properties: [.compressionFactor: 0.82])
+        }
+        #endif
     }
 }

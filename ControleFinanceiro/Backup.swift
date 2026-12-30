@@ -18,7 +18,10 @@ struct BackupData: Codable {
     var transactions: [TransactionDTO] = []
     var fixedBills: [FixedBillDTO] = []
     var fixedPayments: [FixedPaymentDTO] = []
+    /// Legado: primeiro cartão, para versões antigas do app.
     var cardConfig: CardConfigDTO?
+    /// Todos os cartões. Opcional para ler backup antigo.
+    var cardConfigs: [CardConfigDTO]?
     var cardPurchases: [CardPurchaseDTO] = []
     var investments: [InvestmentDTO] = []
     var loans: [LoanDTO] = []
@@ -42,10 +45,16 @@ struct BackupData: Codable {
     struct CardConfigDTO: Codable {
         var id: UUID; var name: String; var limit: Double
         var closingDay: Int; var dueDay: Int
+        var hasClosingDay: Bool?
+        var createdAt: Date?
+        var formatRaw: String?
+        var lastDigits: String?
+        var brandRaw: String?
     }
     struct CardPurchaseDTO: Codable {
         var id: UUID; var desc: String; var totalAmount: Double
         var installments: Int; var paidInstallments: Int; var purchaseDate: Date
+        var cardID: UUID?
     }
     struct InvestmentDTO: Codable {
         var id: UUID; var ticker: String; var name: String; var typeRaw: String
@@ -81,14 +90,21 @@ enum BackupService {
         backup.fixedPayments = try context.fetch(FetchDescriptor<FixedPayment>()).map {
             .init(id: $0.id, billID: $0.billID, year: $0.year, month: $0.month, paidAt: $0.paidAt)
         }
-        backup.cardConfig = try context.fetch(FetchDescriptor<CardConfig>()).first.map {
-            .init(id: $0.id, name: $0.name, limit: $0.limit,
-                  closingDay: $0.closingDay, dueDay: $0.dueDay)
+        let cardDTOs = try context.fetch(FetchDescriptor<CardConfig>()).map {
+            BackupData.CardConfigDTO(id: $0.id, name: $0.name, limit: $0.limit,
+                                     closingDay: $0.closingDay, dueDay: $0.dueDay,
+                                     hasClosingDay: $0.hasClosingDay,
+                                     createdAt: $0.createdAt,
+                                     formatRaw: $0.formatRaw,
+                                     lastDigits: $0.lastDigits,
+                                     brandRaw: $0.brandRaw)
         }
+        backup.cardConfigs = cardDTOs
+        backup.cardConfig = cardDTOs.first
         backup.cardPurchases = try context.fetch(FetchDescriptor<CardPurchase>()).map {
             .init(id: $0.id, desc: $0.desc, totalAmount: $0.totalAmount,
                   installments: $0.installments, paidInstallments: $0.paidInstallments,
-                  purchaseDate: $0.purchaseDate)
+                  purchaseDate: $0.purchaseDate, cardID: $0.cardID)
         }
         backup.investments = try context.fetch(FetchDescriptor<Investment>()).map {
             .init(id: $0.id, ticker: $0.ticker, name: $0.name, typeRaw: $0.typeRaw,
@@ -158,16 +174,24 @@ enum BackupService {
             payment.paidAt = dto.paidAt
             context.insert(payment)
         }
-        if let dto = backup.cardConfig {
+        // Backup novo traz todos; antigo, só o cardConfig legado.
+        let cardDTOs = backup.cardConfigs ?? backup.cardConfig.map { [$0] } ?? []
+        for dto in cardDTOs {
             let config = CardConfig(name: dto.name, limit: dto.limit,
-                                    closingDay: dto.closingDay, dueDay: dto.dueDay)
+                                    closingDay: dto.closingDay, dueDay: dto.dueDay,
+                                    hasClosingDay: dto.hasClosingDay ?? true,
+                                    format: CardFormat(rawValue: dto.formatRaw ?? "") ?? .fisico,
+                                    lastDigits: dto.lastDigits ?? "",
+                                    brand: CardBrand.fromStored(dto.brandRaw ?? ""))
             config.id = dto.id
+            if let createdAt = dto.createdAt { config.createdAt = createdAt }
             context.insert(config)
         }
         for dto in backup.cardPurchases {
             let purchase = CardPurchase(desc: dto.desc, totalAmount: dto.totalAmount,
                                         installments: dto.installments,
-                                        purchaseDate: dto.purchaseDate)
+                                        purchaseDate: dto.purchaseDate,
+                                        cardID: dto.cardID)
             purchase.id = dto.id
             purchase.paidInstallments = dto.paidInstallments
             context.insert(purchase)

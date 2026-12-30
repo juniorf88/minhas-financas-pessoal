@@ -4,7 +4,7 @@ import SwiftData
 enum AppTab: String, CaseIterable, Identifiable {
     case overview = "Visão geral"
     case accounts = "Contas"
-    case card = "Cartão"
+    case card = "Cartões"
     case expenses = "Despesas"
     case fixed = "Fixas"
     case investments = "Investir"
@@ -26,6 +26,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("hideValues") private var hideValues = false
     @AppStorage("appearance") private var appearance = "system" // system | light | dark
     @State private var selection: AppTab = .overview
@@ -53,6 +54,8 @@ struct ContentView: View {
                         Label(tab.rawValue, systemImage: tab.icon).tag(tab)
                     }
                     .navigationTitle("Controle Financeiro")
+                    .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
+                    .background(colorScheme == .dark ? Theme.trueBlack : Color.clear)
                     #if os(macOS)
                     .navigationSplitViewColumnWidth(min: 200, ideal: 230)
                     #endif
@@ -61,7 +64,7 @@ struct ContentView: View {
                 }
             }
         }
-        .tint(Theme.deepGreen)
+        .tint(Theme.accentText)
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         .overlay(alignment: .bottomTrailing) {
             // Botão flutuante + com vidro interativo (Liquid Glass no 26+)
@@ -77,7 +80,7 @@ struct ContentView: View {
             .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
             .padding(.trailing, 20)
             .padding(.bottom, sizeClass == .compact ? 84 : 24)
-            .accessibilityLabel("Novo lançamento")
+            .accessibilityLabel("Adicionar lançamento")
         }
         .sheet(isPresented: $showingNewTransaction) {
             TransactionFormView()
@@ -103,6 +106,7 @@ struct ContentView: View {
 struct AppToolbar: ToolbarContent {
     @AppStorage("hideValues") private var hideValues = false
     @AppStorage("appearance") private var appearance = "system"
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showingSettings = false
 
     var body: some ToolbarContent {
@@ -110,27 +114,27 @@ struct AppToolbar: ToolbarContent {
             Button {
                 showingSettings = true
             } label: {
-                Image(systemName: "gearshape.fill")
+                Image(systemName: "gearshape.fill").font(.system(size: DS.iconSize, weight: .semibold))
             }
             .accessibilityLabel("Configurações")
             .sheet(isPresented: $showingSettings) { SettingsView() }
             Button {
                 hideValues.toggle()
             } label: {
-                Image(systemName: hideValues ? "eye.slash.fill" : "eye.fill")
+                Image(systemName: hideValues ? "eye.slash.fill" : "eye.fill").font(.system(size: DS.iconSize, weight: .semibold))
             }
             .accessibilityLabel(hideValues ? "Mostrar valores" : "Ocultar valores")
 
-            Menu {
-                Picker("Tema", selection: $appearance) {
-                    Label("Sistema", systemImage: "circle.lefthalf.filled").tag("system")
-                    Label("Claro", systemImage: "sun.max.fill").tag("light")
-                    Label("Escuro", systemImage: "moon.fill").tag("dark")
-                }
+            // Toggle direto de 1 toque (claro <-> escuro), sem menu.
+            // A opção "Sistema" continua nas Configurações.
+            Button {
+                appearance = colorScheme == .dark ? "light" : "dark"
             } label: {
-                Image(systemName: "moon.fill")
+                Image(systemName: colorScheme == .dark ? "sun.max.fill" : "moon.fill").font(.system(size: DS.iconSize, weight: .semibold))
             }
-            .accessibilityLabel("Tema")
+            .accessibilityLabel(colorScheme == .dark
+                                ? "Tema claro"
+                                : "Tema escuro")
         }
     }
 }
@@ -142,18 +146,18 @@ struct EmptyStateView: View {
     let message: String
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: DS.spaceS) {
             Image(systemName: icon)
                 .font(.system(size: 40))
-                .foregroundStyle(Theme.vividGreen)
-            Text(title).font(.headline)
+                .foregroundStyle(Theme.accentText)
+            Text(title).cardTitleStyle()
             Text(message)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryText)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(28)
+        .padding(DS.spaceL)
         .glassCard()
     }
 }

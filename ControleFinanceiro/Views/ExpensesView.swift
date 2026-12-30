@@ -27,34 +27,24 @@ struct ExpensesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Despesas").font(.title2.weight(.bold))
-                        Text("Para onde foi seu dinheiro neste mês")
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    HStack(spacing: 10) {
-                        Button { monthOffset -= 1 } label: { Image(systemName: "chevron.left") }
-                        Text(displayedDate.monthYearText).font(.subheadline.weight(.medium))
-                        Button { monthOffset += 1 } label: { Image(systemName: "chevron.right") }
-                    }
-                    .secondaryButton()
+                ScreenHeader(title: "Despesas",
+                             subtitle: "Resumo do mês") {
+                    MonthSelector(monthOffset: $monthOffset, text: displayedDate.monthYearText)
                 }
 
                 if monthExpenses.isEmpty {
                     EmptyStateView(icon: "chart.pie",
                                    title: "Sem despesas neste mês",
-                                   message: "Use o botão + para lançar uma despesa e ver o gráfico por categoria.")
+                                   message: "Toque em + para lançar uma despesa.")
                 } else {
                     chartCard
-                    Text("Lançamentos recentes").font(.headline)
+                    CardHeader(title: "Lançamentos recentes", icon: "list.bullet")
                     ForEach(monthExpenses) { transaction in
                         expenseRow(transaction)
                     }
                 }
             }
-            .padding()
+            .padding(DS.screenPadding)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
@@ -67,9 +57,9 @@ struct ExpensesView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Total do mês").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Total do mês").secondaryStyle()
                     Text(money(total, hidden: hideValues))
-                        .font(.title.weight(.bold))
+                        .valueStyle(large: true)
                 }
                 Spacer()
             }
@@ -96,15 +86,14 @@ struct ExpensesView: View {
                             Text(total > 0
                                  ? "\(Int((item.total / total * 100).rounded()))%"
                                  : "0%")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.secondaryText)
                         }
                         .font(.subheadline)
                     }
                 }
             }
         }
-        .padding(18)
-        .glassCard()
+        .appCard()
     }
 
     private func expenseRow(_ transaction: FinanceTransaction) -> some View {
@@ -119,19 +108,18 @@ struct ExpensesView: View {
                 Text(transaction.desc).fontWeight(.medium)
                 Text([transaction.category, accountName, transaction.date.shortText]
                     .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .captionStyle()
             }
             Spacer()
             Text("- \(money(transaction.amount, hidden: hideValues))")
                 .fontWeight(.semibold)
-                .foregroundStyle(.red)
-            Menu {
-                Button("Excluir", systemImage: "trash", role: .destructive) {
-                    context.delete(transaction)
-                }
-            } label: { Image(systemName: "ellipsis.circle") }
+                .foregroundStyle(Theme.dangerText)
+            Button { context.delete(transaction) } label: {
+                Image(systemName: "trash").iconActionStyle()
+            }
+            .foregroundStyle(Theme.dangerText)
+            .accessibilityLabel("Excluir lançamento \(transaction.desc)")
         }
-        .padding(14)
-        .glassCard()
+        .appCard()
     }
 }

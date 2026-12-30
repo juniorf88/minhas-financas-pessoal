@@ -10,7 +10,7 @@
 [![Licença](https://img.shields.io/badge/licença-MIT-4ADE80?style=flat-square)](LICENSE)
 [![Status](https://img.shields.io/badge/status-em%20desenvolvimento-yellow?style=flat-square)](#roadmap)
 
-[Funcionalidades](#-funcionalidades) · [Começando](#-começando) · [Arquitetura](#-arquitetura) · [Privacidade](#-privacidade-e-backup) · [Roadmap](#-roadmap)
+[Funcionalidades](#-funcionalidades) · [Novidades](#-novidades) · [Começando](#-começando) · [Arquitetura](#-arquitetura) · [Privacidade](#-privacidade-e-backup) · [Roadmap](#-roadmap)
 
 </div>
 
@@ -18,19 +18,19 @@
 
 ## 📖 Sobre
 
-O **Controle Financeiro** é um aplicativo multiplataforma construído com **SwiftUI** e **SwiftData** para acompanhar contas, cartão de crédito, despesas, contas fixas, investimentos e empréstimos em um único lugar.
+O **Controle Financeiro** é um aplicativo multiplataforma construído com **SwiftUI** e **SwiftData** para acompanhar contas, cartões de crédito, despesas, contas fixas, investimentos e empréstimos em um único lugar.
 
 Ele nasceu de uma necessidade real: sair das planilhas sem entregar os dados financeiros para um serviço de terceiros. Não há backend, conta obrigatória ou rastreamento — tudo fica no aparelho, com backup manual em arquivo que você guarda onde quiser (Google Drive, OneDrive ou onde preferir).
 
-A interface segue o **Liquid Glass** da Apple, com materiais translúcidos nas barras e botões, e um sistema de cores próprio: verde vivo sobre grafite, consistente nos temas claro e escuro.
+A interface segue o **Liquid Glass** da Apple, com materiais translúcidos nas barras e botões, e um sistema de cores próprio: verde vivo sobre grafite, consistente nos temas claro e escuro — o escuro usa preto profundo com cards em grafite e textos de alto contraste, e o botão de tema alterna claro/escuro com um toque (a opção de seguir o sistema fica nas Configurações).
 
 ## ✨ Funcionalidades
 
 | Área | O que faz |
 | --- | --- |
-| 🏠 **Visão geral** | Conta principal em destaque, total em contas e carteira, pendências do mês (falta pagar / falta receber) e calendário mensal com marcadores de vencimento |
+| 🏠 **Visão geral** | Dashboard adaptativo (grade de 2 colunas no iPad/Mac, empilhado no iPhone): hero com árvore do saldo (copa densa com saldo positivo, seca no negativo; escala normalizada por meta de orçamento e entre contas) e abas de contas por identidade visual da instituição (logo oficial carregada do domínio da instituição em tempo de execução, com cache e fallback cor + monograma offline), saldo com contagem animada, receitas/despesas e barras dos últimos meses, gráfico de orçamento mês a mês (meta x pago x pendente, últimos 6 meses) com categorias resumidas, suas contas em cartão alternável (swipe/setas/indicadores), pendências do mês, últimas transações, calendário de vencimentos e modo privacidade com blur |
 | 🏦 **Contas** | Cadastro de contas correntes, poupança e dinheiro, com conta principal, saldo inicial e fluxo de entradas e saídas |
-| 💳 **Cartão** | Fatura atual, limite disponível com barra de uso, dias de fechamento e vencimento, compras parceladas e pagamento de fatura |
+| 💳 **Cartões** | Vários cartões em cards no padrão de Contas: formato físico/digital, bandeira e 4 últimos dígitos opcionais, fatura atual, limite disponível com barra de uso, vencimento e fechamento opcional, compras parceladas por cartão, pagamento de fatura por cartão e exclusão do cartão com as compras dele |
 | 📊 **Despesas** | Total do mês, gráfico de rosca por categoria (Swift Charts) e lançamentos recentes |
 | 📌 **Contas fixas** | Recorrências mensais com status (a vencer, vence hoje, paga), filtros e percentual pago do mês |
 | 📈 **Investimentos** | Busca de ativos e cotação atual via **Yahoo Finance** (ações e FIIs da B3), variação do dia, resultado e participação na carteira |
@@ -38,7 +38,46 @@ A interface segue o **Liquid Glass** da Apple, com materiais translúcidos nas b
 | 🔐 **Login local** | Trava de entrada com Face ID / Touch ID e/ou PIN, guardado com hash no Keychain |
 | 💾 **Backup** | Exportação e importação em JSON pelo seletor de documentos do sistema — salve no Google Drive, OneDrive ou onde quiser |
 
-Extras: lançamento rápido pelo botão flutuante, transferência entre contas, relatório do mês, ocultar valores (R$ ••••) e tema claro/escuro/sistema.
+Extras: lançamento rápido pelo botão flutuante, transferência entre contas, relatório do mês, ocultar valores (R$ ••••), tema claro/escuro com um toque (ou seguir o sistema) e foto de perfil local (sem upload).
+
+## 🆕 Novidades
+
+### 30/12/2026 — Dashboard, design system e Cartões
+
+**Tela inicial em dashboard**
+- Hero com **árvore do saldo**: copa densa e maior com saldo positivo, galhos secos com saldo negativo — estado da conta legível sem ler o número
+- **Logos oficiais dos bancos** carregadas do domínio oficial de cada instituição em tempo de execução, com cache e reserva offline
+- Orçamento com gráfico mês a mês: **meta × pago × pendente**
+- Contas com alternância por swipe/setas, pendências antes das últimas transações e cards alinhados, sem mudança de tamanho ao trocar de conta ou mês
+- Foto no avatar e tema claro/escuro em **um toque**, com escuro preto de verdade e textos de alto contraste
+
+**Design system único**
+- Cabeçalhos, botões, tipografia e espaçamentos padronizados em todo o app
+- Verde vivo só como acento fino; gradiente verde profundo → grafite como cor principal
+- Textos diretos, sem gerúndio e sem repetição
+- Sem menus de três pontinhos: editar e excluir em ícones visíveis
+
+**Contas**
+- Cards no padrão do dashboard, com logo, saldo, entradas e saídas
+- Popup moderno de adicionar/editar, com prévia da logo ao digitar o nome, tipo visível e estrela de conta principal
+
+**Cartões** (antes Cartão)
+- **Vários cartões**, com tela vazia na primeira abertura
+- Formato físico ou digital, 4 últimos dígitos e bandeira (Visa, Mastercard, Elo, Amex, Outra) com a cor padrão ao selecionar
+- Fechamento de fatura **opcional**, para quem não sabe o dia
+- Excluir o cartão exclui as compras dele
+- Limite disponível legível, em vermelho e negrito quando negativo
+- Compra parcelada em popup moderno, com parcelas digitáveis
+
+**Datas**
+- Calendário único e maior para data completa (lançamento e compra)
+- Dia do mês digitável para vencimento e fechamento
+
+### 29/12/2026 — Primeira publicação
+
+- App nativo para iOS, iPadOS e macOS com SwiftUI, SwiftData e Liquid Glass
+- Visão geral, Contas, Cartão, Despesas, Contas fixas, Investimentos com Yahoo Finance e Empréstimos
+- Login local com Face ID/PIN e backup em JSON para Google Drive/OneDrive
 
 ## 🛠 Tecnologias
 
@@ -88,7 +127,7 @@ ControleFinanceiro/
     ├── ContentView.swift        # Navegação adaptativa
     ├── OverviewView.swift       # Visão geral + calendário
     ├── AccountsView.swift       # Contas
-    ├── CardView.swift           # Cartão de crédito
+    ├── CardView.swift           # Cartões de crédito
     ├── ExpensesView.swift       # Despesas e gráfico
     ├── FixedBillsView.swift     # Contas fixas
     ├── InvestmentsView.swift    # Investimentos
@@ -100,7 +139,7 @@ ControleFinanceiro/
 
 ## 🔒 Privacidade e backup
 
-- **Sem backend:** nenhum dado sai do aparelho, exceto as consultas de cotação ao Yahoo Finance (apenas o ticker é enviado).
+- **Sem backend:** nenhum dado financeiro sai do aparelho. As únicas consultas externas são a cotação no Yahoo Finance (apenas o ticker é enviado) e a logo pública da instituição, carregada do domínio oficial do banco pelo nome da conta.
 - **Sem conta:** o login é uma trava local (Face ID/PIN), não um cadastro em servidor.
 - **Backup sob seu controle:** exporte um JSON e guarde no Google Drive, OneDrive ou onde preferir; importe quando trocar de aparelho ou reinstalar.
 - **Sem sincronização automática** entre aparelhos, por decisão de projeto — assim o app funciona com conta Apple gratuita, sem exigir conta de desenvolvedor paga.

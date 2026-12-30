@@ -46,9 +46,9 @@ struct TransactionFormView: View {
                     }
                 }
 
-                DatePicker("Data", selection: $date, displayedComponents: .date)
+                DateField(label: "Data", date: $date)
             }
-            .navigationTitle("Novo lançamento")
+            .navigationTitle("Adicionar lançamento")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancelar") { dismiss() }
@@ -99,11 +99,11 @@ struct TransferFormView: View {
         NavigationStack {
             Form {
                 Picker("De", selection: $fromID) {
-                    Text("Selecione").tag(UUID?.none)
+                    Text("Selecionar").tag(UUID?.none)
                     ForEach(accounts) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
                 Picker("Para", selection: $toID) {
-                    Text("Selecione").tag(UUID?.none)
+                    Text("Selecionar").tag(UUID?.none)
                     ForEach(accounts) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
                 TextField("Valor (R$)", text: $amountText)
