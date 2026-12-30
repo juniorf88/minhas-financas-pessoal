@@ -207,9 +207,16 @@ final class CardPurchase {
     /// Cartão da compra. Nil = compra antiga, de quando havia um
     /// cartão só; ela conta para o primeiro cartão cadastrado.
     var cardID: UUID?
+    /// Assinatura que gerou esta cobrança. Nil = compra manual.
+    /// Default para migração leve dos dados existentes.
+    var subscriptionID: UUID?
+    /// Mês da cobrança gerada ("2026-12"). Vazio em compra manual.
+    /// Junto do subscriptionID, impede cobrança duplicada no mês.
+    var subscriptionMonthKey: String = ""
 
     init(desc: String, totalAmount: Double, installments: Int,
-         purchaseDate: Date = Date(), cardID: UUID? = nil) {
+         purchaseDate: Date = Date(), cardID: UUID? = nil,
+         subscriptionID: UUID? = nil, subscriptionMonthKey: String = "") {
         self.id = UUID()
         self.desc = desc
         self.totalAmount = totalAmount
@@ -217,8 +224,11 @@ final class CardPurchase {
         self.paidInstallments = 0
         self.purchaseDate = purchaseDate
         self.cardID = cardID
+        self.subscriptionID = subscriptionID
+        self.subscriptionMonthKey = subscriptionMonthKey
     }
 
+    var isSubscriptionCharge: Bool { subscriptionID != nil }
     var installmentValue: Double {
         installments > 0 ? totalAmount / Double(installments) : totalAmount
     }
@@ -305,5 +315,53 @@ final class Loan {
         var comps = cal.dateComponents([.year, .month], from: target)
         comps.day = min(dueDay, 28)
         return cal.date(from: comps)
+    }
+}
+
+/// Assinatura recorrente no cartão (Netflix, Spotify etc.):
+/// cadastrada uma vez, gera a cobrança de cada mês na fatura
+/// sem lançamento manual. Modelo novo no esquema — SwiftData
+/// cria a tabela sem tocar nos dados existentes.
+@Model
+final class CardSubscription {
+    var id: UUID = UUID()
+    var name: String = ""
+    var amount: Double = 0
+    /// Dia da cobrança no cartão, 1–31 (mês curto usa o último dia).
+    var billingDay: Int = 10
+    var category: String = "Assinaturas"
+    var cardID: UUID?
+    /// Pausada não gera cobrança nova; as já geradas ficam.
+    var isActive: Bool = true
+    var startDate: Date = Date()
+    /// Fim opcional: depois desta data, não gera mais.
+    var endDate: Date?
+    var createdAt: Date = Date()
+    /// Último mês gerado ("2026-12"). Evita duplicar ao reabrir
+    /// o app e respeita a exclusão manual da cobrança do mês:
+    /// apagar a cobrança não faz ela voltar no mesmo mês.
+    var lastGeneratedMonthKey: String = ""
+
+    init(name: String, amount: Double, billingDay: Int,
+         category: String = "Assinaturas", cardID: UUID?,
+         isActive: Bool = true, startDate: Date = Date(),
+         endDate: Date? = nil) {
+        self.id = UUID()
+        self.name = name
+        self.amount = amount
+        self.billingDay = min(max(billingDay, 1), 31)
+        self.category = category
+        self.cardID = cardID
+        self.isActive = isActive
+        self.startDate = startDate
+        self.endDate = endDate
+        self.createdAt = Date()
+        self.lastGeneratedMonthKey = ""
+    }
+
+    /// Encerrada: fim definido e já passou.
+    var isEnded: Bool {
+        guard let endDate else { return false }
+        return endDate < Calendar.current.startOfDay(for: Date())
     }
 }

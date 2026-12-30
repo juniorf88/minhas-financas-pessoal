@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import PhotosUI
 import UniformTypeIdentifiers
 #if os(iOS)
@@ -561,6 +562,149 @@ enum Calc {
             .reduce(0) { $0 + $1.amount }
         let loanPart = loans.filter { !$0.isFinished }.reduce(0) { $0 + $1.installmentAmount }
         return fixed + currentInvoice(purchases: purchases) + loanPart
+    }
+}
+
+// MARK: - Assinaturas no cartão (geração mensal)
+//
+// Cada assinatura ativa gera, uma vez por mês, a cobrança do mês
+// atual: uma CardPurchase de 1 parcela (entra na fatura e no
+// limite usado) + um lançamento de despesa ligado a ela pelo
+// sourceID (entra no extrato e no anel pela categoria, sem conta:
+// o débito na conta acontece no pagamento da fatura, que separa
+// a parte das assinaturas para não contar a despesa duas vezes).
+// Idempotente: lastGeneratedMonthKey + checagem de cobrança
+// existente. Não retroage: mês passado sem cobrança fica sem,
+// só o mês atual é gerado ao abrir o app ou virar o mês.
+
+enum SubscriptionService {
+    static func monthKey(year: Int, month: Int) -> String {
+        String(format: "%04d-%02d", year, month)
+    }
+
+    static var currentMonthKey: String {
+        let c = Calendar.current.dateComponents([.year, .month], from: Date())
+        return monthKey(year: c.year ?? 2026, month: c.month ?? 1)
+    }
+
+    /// Data da cobrança no mês: dia informado, limitado ao
+    /// último dia em mês curto.
+    static func chargeDate(billingDay: Int, year: Int, month: Int) -> Date? {
+        let cal = Calendar.current
+        guard let first = cal.date(from: DateComponents(year: year, month: month, day: 1)),
+              let range = cal.range(of: .day, in: .month, for: first)
+        else { return nil }
+        let day = min(max(billingDay, 1), range.count)
+        return cal.date(from: DateComponents(year: year, month: month, day: day))
+    }
+
+    /// Gera a cobrança do mês atual de cada assinatura ativa.
+    /// Seguro chamar toda abertura do app: mês já gerado não duplica.
+    @MainActor
+    static func generateCurrentMonth(context: ModelContext) {
+        let cal = Calendar.current
+        let now = Date()
+        let comps = cal.dateComponents([.year, .month], from: now)
+        guard let year = comps.year, let month = comps.month else { return }
+        let key = monthKey(year: year, month: month)
+
+        guard let subscriptions = try? context.fetch(FetchDescriptor<CardSubscription>()),
+              let purchases = try? context.fetch(FetchDescriptor<CardPurchase>()),
+              let cards = try? context.fetch(FetchDescriptor<CardConfig>())
+        else { return }
+
+        var changed = false
+        for sub in subscriptions where sub.isActive && !sub.isEnded {
+            guard sub.amount > 0,
+                  sub.lastGeneratedMonthKey != key,
+                  let cardID = sub.cardID,
+                  cards.contains(where: { $0.id == cardID }),
+                  let charge = chargeDate(billingDay: sub.billingDay,
+                                          year: year, month: month)
+            else { continue }
+            // Começa no futuro: nada neste mês. Começou neste mês
+            // depois do dia de cobrança: a primeira cobrança é o
+            // próprio início (não perde o mês, não retroage).
+            let start = cal.startOfDay(for: sub.startDate)
+            guard let monthEnd = cal.date(byAdding: .month, value: 1,
+                                          to: cal.date(from: DateComponents(
+                                            year: year, month: month, day: 1)) ?? now)
+            else { continue }
+            if start >= monthEnd { continue }
+            let effectiveCharge = max(charge, min(start, monthEnd.addingTimeInterval(-1)))
+            if let end = sub.endDate, cal.startOfDay(for: end) < effectiveCharge {
+                continue
+            }
+            // Cobrança já existe (ex.: backup restaurado): só marca.
+            let exists = purchases.contains {
+                $0.subscriptionID == sub.id && $0.subscriptionMonthKey == key
+            }
+            if !exists {
+                let purchase = CardPurchase(
+                    desc: sub.name, totalAmount: sub.amount, installments: 1,
+                    purchaseDate: effectiveCharge, cardID: cardID,
+                    subscriptionID: sub.id, subscriptionMonthKey: key)
+                context.insert(purchase)
+                context.insert(FinanceTransaction(
+                    kind: .despesa, desc: sub.name, amount: sub.amount,
+                    category: sub.category, date: effectiveCharge,
+                    accountID: nil, sourceID: purchase.id))
+            }
+            sub.lastGeneratedMonthKey = key
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+
+    /// Cobranças geradas de uma assinatura, da mais recente à antiga.
+    static func charges(of sub: CardSubscription,
+                        in purchases: [CardPurchase]) -> [CardPurchase] {
+        purchases
+            .filter { $0.subscriptionID == sub.id }
+            .sorted { $0.purchaseDate > $1.purchaseDate }
+    }
+
+    /// Apaga uma cobrança gerada e o lançamento ligado a ela.
+    /// O mês continua marcado como gerado: não volta sozinha.
+    @MainActor
+    static func deleteCharge(_ purchase: CardPurchase, context: ModelContext) {
+        if let linked = try? context.fetch(FetchDescriptor<FinanceTransaction>()),
+           let transaction = linked.first(where: { $0.sourceID == purchase.id }) {
+            context.delete(transaction)
+        }
+        context.delete(purchase)
+    }
+
+    /// Depois de editar a assinatura, a cobrança do mês atual
+    /// (ainda não paga) acompanha nome, valor, dia, cartão e
+    /// categoria novos. Cobrança de mês passado não muda.
+    @MainActor
+    static func syncCurrentCharge(of sub: CardSubscription,
+                                  context: ModelContext) {
+        let key = currentMonthKey
+        guard let purchases = try? context.fetch(FetchDescriptor<CardPurchase>()),
+              let purchase = purchases.first(where: {
+                  $0.subscriptionID == sub.id && $0.subscriptionMonthKey == key
+              }),
+              purchase.paidInstallments == 0
+        else { return }
+        let comps = Calendar.current.dateComponents([.year, .month], from: Date())
+        purchase.desc = sub.name
+        purchase.totalAmount = sub.amount
+        purchase.cardID = sub.cardID
+        if let year = comps.year, let month = comps.month,
+           let charge = chargeDate(billingDay: sub.billingDay,
+                                   year: year, month: month) {
+            purchase.purchaseDate = charge
+        }
+        if let transactions = try? context.fetch(FetchDescriptor<FinanceTransaction>()),
+           let transaction = transactions.first(where: { $0.sourceID == purchase.id }) {
+            transaction.desc = sub.name
+            transaction.amount = sub.amount
+            transaction.category = sub.category
+            transaction.date = purchase.purchaseDate
+        }
+        try? context.save()
     }
 }
 

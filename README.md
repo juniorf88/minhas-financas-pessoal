@@ -30,7 +30,7 @@ A interface segue o **Liquid Glass** da Apple, com materiais translúcidos nas b
 | --- | --- |
 | 🏠 **Visão geral** | Dashboard no estilo do mockup aprovado: cabeçalho com data, saudação e botão Nova transação; hero em gradiente verde profundo → grafite com saldo total dominante, variação do mês, ações Adicionar valor/Ocultar saldo e árvore do saldo grande; grade alinhada com Orçamento do mês (blocos Pago × Pendente e meta), Despesas por categoria com anel interativo 3D/plano (hover do mouse e clique/toque destacam a categoria), Contas com logo oficial e saldo, Contas a pagar com próximos vencimentos e marcação de pagamento, e Transações recentes; no iPhone a mesma composição empilhada; calendário de vencimentos e modo privacidade com blur |
 | 🏦 **Contas** | Cadastro de contas correntes, poupança e dinheiro, com conta principal, saldo inicial e fluxo de entradas e saídas |
-| 💳 **Cartões** | Vários cartões em cards no padrão de Contas: formato físico/digital, bandeira e 4 últimos dígitos opcionais, fatura atual, limite disponível com barra de uso, vencimento e fechamento opcional, compras parceladas por cartão, pagamento de fatura por cartão e exclusão do cartão com as compras dele |
+| 💳 **Cartões** | Vários cartões em cards no padrão de Contas: formato físico/digital, bandeira e 4 últimos dígitos opcionais, fatura atual, limite disponível com barra de uso, vencimento e fechamento opcional, compras parceladas por cartão, assinaturas recorrentes com cobrança mensal automática na fatura e no extrato, pagamento de fatura por cartão e exclusão do cartão com as compras dele |
 | 📊 **Despesas** | Extrato do mês com receitas, despesas e transferências editáveis e excluíveis, total do mês e anel interativo por categoria com modo 3D/plano, hover e toque para destacar o valor |
 | 📌 **Contas fixas** | Recorrências mensais com status (a vencer, vence hoje, paga), filtros e percentual pago do mês |
 | 📈 **Investimentos** | Busca de ativos e cotação atual via **Yahoo Finance** (ações e FIIs da B3), variação do dia, resultado e participação na carteira |
@@ -55,6 +55,7 @@ Primeira versão estável, aprovada em uso real no Mac.
 - Boas-vindas com nome e foto opcional; prévia segura em Configurações → Perfil → Ver tela de boas-vindas, sem alterar nome, foto, PIN ou dados
 - Ícones completos para iOS, iPadOS e macOS (todos os tamanhos no catálogo, mais AppIcon.icns para o Dock do Mac)
 - Correções de alinhamento da grade e de compilação
+- Assinaturas no cartão: cadastro único (nome, valor, dia, categoria, início e fim opcional), cobrança do mês gerada ao abrir o app sem duplicar, pausa/reativação, total mensal e backup incluído
 
 ### 30/12/2026 — Redesign visual
 

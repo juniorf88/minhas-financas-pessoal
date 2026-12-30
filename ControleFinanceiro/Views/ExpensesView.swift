@@ -10,6 +10,7 @@ struct ExpensesView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \FinanceTransaction.date, order: .reverse) private var transactions: [FinanceTransaction]
     @Query(sort: \Account.createdAt) private var accounts: [Account]
+    @Query private var purchases: [CardPurchase]
     @State private var monthOffset = 0
     @State private var editing: FinanceTransaction?
 
@@ -124,8 +125,12 @@ struct ExpensesView: View {
     }
 
     private func expenseRow(_ transaction: FinanceTransaction) -> some View {
+        let isSubscription = purchases.contains {
+            $0.id == transaction.sourceID && $0.isSubscriptionCharge
+        }
         let accountName = accounts.first(where: { $0.id == transaction.accountID })?.name
-            ?? (transaction.accountID == nil ? "Sem conta" : "Conta excluída")
+            ?? (isSubscription ? "Assinatura no cartão"
+                : transaction.accountID == nil ? "Sem conta" : "Conta excluída")
         let icon = transaction.kind == .receita ? "arrow.down.circle.fill"
             : transaction.kind == .transferencia ? "arrow.left.arrow.right.circle.fill"
             : Theme.categoryIcon(transaction.category)

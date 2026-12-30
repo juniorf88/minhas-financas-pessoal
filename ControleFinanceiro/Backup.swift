@@ -23,6 +23,8 @@ struct BackupData: Codable {
     /// Todos os cartões. Opcional para ler backup antigo.
     var cardConfigs: [CardConfigDTO]?
     var cardPurchases: [CardPurchaseDTO] = []
+    /// Assinaturas do cartão. Opcional para ler backup antigo.
+    var cardSubscriptions: [CardSubscriptionDTO]?
     var investments: [InvestmentDTO] = []
     var loans: [LoanDTO] = []
 
@@ -55,6 +57,15 @@ struct BackupData: Codable {
         var id: UUID; var desc: String; var totalAmount: Double
         var installments: Int; var paidInstallments: Int; var purchaseDate: Date
         var cardID: UUID?
+        /// Cobrança de assinatura. Opcional para ler backup antigo.
+        var subscriptionID: UUID?
+        var subscriptionMonthKey: String?
+    }
+    struct CardSubscriptionDTO: Codable {
+        var id: UUID; var name: String; var amount: Double
+        var billingDay: Int; var category: String; var cardID: UUID?
+        var isActive: Bool; var startDate: Date; var endDate: Date?
+        var createdAt: Date; var lastGeneratedMonthKey: String
     }
     struct InvestmentDTO: Codable {
         var id: UUID; var ticker: String; var name: String; var typeRaw: String
@@ -104,7 +115,17 @@ enum BackupService {
         backup.cardPurchases = try context.fetch(FetchDescriptor<CardPurchase>()).map {
             .init(id: $0.id, desc: $0.desc, totalAmount: $0.totalAmount,
                   installments: $0.installments, paidInstallments: $0.paidInstallments,
-                  purchaseDate: $0.purchaseDate, cardID: $0.cardID)
+                  purchaseDate: $0.purchaseDate, cardID: $0.cardID,
+                  subscriptionID: $0.subscriptionID,
+                  subscriptionMonthKey: $0.subscriptionMonthKey)
+        }
+        backup.cardSubscriptions = try context.fetch(FetchDescriptor<CardSubscription>()).map {
+            .init(id: $0.id, name: $0.name, amount: $0.amount,
+                  billingDay: $0.billingDay, category: $0.category,
+                  cardID: $0.cardID, isActive: $0.isActive,
+                  startDate: $0.startDate, endDate: $0.endDate,
+                  createdAt: $0.createdAt,
+                  lastGeneratedMonthKey: $0.lastGeneratedMonthKey)
         }
         backup.investments = try context.fetch(FetchDescriptor<Investment>()).map {
             .init(id: $0.id, ticker: $0.ticker, name: $0.name, typeRaw: $0.typeRaw,
@@ -137,6 +158,7 @@ enum BackupService {
         for item in try context.fetch(FetchDescriptor<FixedPayment>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<CardConfig>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<CardPurchase>()) { context.delete(item) }
+        for item in try context.fetch(FetchDescriptor<CardSubscription>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<Investment>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<Loan>()) { context.delete(item) }
         try context.save()
@@ -200,10 +222,25 @@ enum BackupService {
             let purchase = CardPurchase(desc: dto.desc, totalAmount: dto.totalAmount,
                                         installments: dto.installments,
                                         purchaseDate: dto.purchaseDate,
-                                        cardID: dto.cardID)
+                                        cardID: dto.cardID,
+                                        subscriptionID: dto.subscriptionID,
+                                        subscriptionMonthKey: dto.subscriptionMonthKey ?? "")
             purchase.id = dto.id
             purchase.paidInstallments = dto.paidInstallments
             context.insert(purchase)
+        }
+        for dto in backup.cardSubscriptions ?? [] {
+            let sub = CardSubscription(name: dto.name, amount: dto.amount,
+                                       billingDay: dto.billingDay,
+                                       category: dto.category,
+                                       cardID: dto.cardID,
+                                       isActive: dto.isActive,
+                                       startDate: dto.startDate,
+                                       endDate: dto.endDate)
+            sub.id = dto.id
+            sub.createdAt = dto.createdAt
+            sub.lastGeneratedMonthKey = dto.lastGeneratedMonthKey
+            context.insert(sub)
         }
         for dto in backup.investments {
             let investment = Investment(

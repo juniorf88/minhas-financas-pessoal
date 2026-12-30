@@ -7,6 +7,7 @@ App nativo de finanças pessoais para iOS, iPadOS e macOS, feito em SwiftUI e Sw
 - **Tela inicial em dashboard**, com a árvore do saldo: copa densa quando a conta está positiva, seca quando está negativa
 - **Contas** em cards, com a logo oficial de cada instituição
 - **Cartões**: vários cartões, físico ou digital, bandeira, 4 últimos dígitos e fechamento de fatura opcional
+- **Assinaturas no cartão**: cadastro único e cobrança mensal automática na fatura e no extrato, com pausa, reativação e total mensal
 - **Despesas** com anel interativo 3D/plano por categoria (hover e clique destacam a categoria) e extrato do mês com receitas editáveis
 - **Contas fixas** com vencimentos e **pendências do mês**
 - **Investimentos** com cotações do Yahoo Finance

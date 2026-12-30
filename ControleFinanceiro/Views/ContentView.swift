@@ -25,6 +25,8 @@ enum AppTab: String, CaseIterable, Identifiable {
 }
 
 struct ContentView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("hideValues") private var hideValues = false
@@ -154,6 +156,15 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingNewTransaction) {
             TransactionFormView()
+        }
+        // Assinaturas do cartão: cobrança do mês gerada ao abrir
+        // o app e ao voltar para ele (virada de mês incluída).
+        // Idempotente, sem duplicar.
+        .onAppear { SubscriptionService.generateCurrentMonth(context: context) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                SubscriptionService.generateCurrentMonth(context: context)
+            }
         }
     }
 

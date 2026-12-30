@@ -18,6 +18,7 @@ struct ControleFinanceiroApp: App {
             FixedPayment.self,
             CardConfig.self,
             CardPurchase.self,
+            CardSubscription.self,
             Investment.self,
             Loan.self
         ])

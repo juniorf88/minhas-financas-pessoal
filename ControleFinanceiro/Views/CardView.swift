@@ -3,13 +3,15 @@ import SwiftData
 
 /// Cartões de crédito: cada cartão é um card visual no gradiente
 /// profundo → grafite, com fatura dominante e barra fina de uso do
-/// limite. Compras parceladas agrupadas num card só, hairlines inset.
+/// limite. Assinaturas recorrentes geram a cobrança do mês sozinhas.
+/// Compras do cartão agrupadas num card só, hairlines inset.
 /// Sem cartão, a tela fica vazia, só com o botão de adicionar.
 struct CardView: View {
     @AppStorage("hideValues") private var hideValues = false
     @Environment(\.modelContext) private var context
     @Query(sort: \CardConfig.createdAt) private var cards: [CardConfig]
     @Query(sort: \CardPurchase.purchaseDate, order: .reverse) private var purchases: [CardPurchase]
+    @Query(sort: \CardSubscription.name) private var subscriptions: [CardSubscription]
     @Query(sort: \Account.createdAt) private var accounts: [Account]
 
     @State private var showingNew = false
@@ -18,8 +20,17 @@ struct CardView: View {
     @State private var paying: CardConfig?
     @State private var showingNewPurchase = false
     @State private var editingPurchase: CardPurchase?
+    @State private var showingNewSubscription = false
+    @State private var editingSubscription: CardSubscription?
+    @State private var deletingSubscription: CardSubscription?
 
     private var totalInvoice: Double { Calc.currentInvoice(purchases: purchases) }
+
+    /// Total mensal das assinaturas ativas (pausada/encerrada fora).
+    private var subscriptionsMonthlyTotal: Double {
+        subscriptions.filter { $0.isActive && !$0.isEnded }
+            .reduce(0) { $0 + $1.amount }
+    }
 
     var body: some View {
         ScrollView {
@@ -54,7 +65,55 @@ struct CardView: View {
                         }
                     }
 
-                    CardHeader(title: "Compras parceladas", icon: "creditcard.fill") {
+                    CardHeader(title: "Assinaturas", icon: "arrow.triangle.2.circlepath",
+                               subtitle: subscriptions.isEmpty ? nil
+                                   : "Total mensal: \(money(subscriptionsMonthlyTotal, hidden: hideValues))") {
+                        Button { showingNewSubscription = true } label: {
+                            Label("Adicionar", systemImage: "plus")
+                        }
+                        .tertiaryButton()
+                        .accessibilityLabel("Adicionar assinatura")
+                        .disabled(cards.isEmpty)
+                    }
+
+                    if subscriptions.isEmpty {
+                        HStack(spacing: DS.space3) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(DS.iconFont)
+                                .foregroundStyle(Theme.accentText)
+                                .frame(width: DS.iconTileSize, height: DS.iconTileSize)
+                                .background(Theme.accentText.opacity(0.14),
+                                            in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: DS.space1) {
+                                Text("Nenhuma assinatura")
+                                    .itemTitleStyle()
+                                Text("Netflix, Spotify e afins entram na fatura todo mês, sem lançamento manual.")
+                                    .captionStyle()
+                            }
+                            Spacer(minLength: DS.space2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .appCard()
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(subscriptions.enumerated()),
+                                    id: \.element.id) { index, subscription in
+                                subscriptionRow(subscription)
+                                if index < subscriptions.count - 1 {
+                                    Rectangle()
+                                        .fill(Theme.surfaceStroke)
+                                        .frame(height: DS.hairline)
+                                        .padding(.leading, DS.iconTileSize + DS.space3)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .appCard()
+                    }
+
+                    CardHeader(title: "Compras do cartão", icon: "creditcard.fill") {
                         Button { showingNewPurchase = true } label: {
                             Label("Adicionar", systemImage: "plus")
                         }
@@ -65,8 +124,8 @@ struct CardView: View {
 
                     if purchases.isEmpty {
                         EmptyStateView(icon: "creditcard",
-                                       title: "Nenhuma compra parcelada",
-                                       message: "Parcelas mês a mês, por cartão.")
+                                       title: "Nenhuma compra no cartão",
+                                       message: "Parcelas e assinaturas mês a mês, por cartão.")
                     } else {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(purchases.enumerated()),
@@ -106,6 +165,38 @@ struct CardView: View {
         .sheet(item: $editingPurchase) { purchase in
             CardPurchaseFormView(purchase: purchase, cards: cards)
         }
+        .sheet(isPresented: $showingNewSubscription) {
+            SubscriptionFormView(subscription: nil, cards: cards)
+        }
+        .sheet(item: $editingSubscription) { subscription in
+            SubscriptionFormView(subscription: subscription, cards: cards)
+        }
+        .confirmationDialog(
+            "Excluir a assinatura \(deletingSubscription?.name ?? "")?",
+            isPresented: Binding(get: { deletingSubscription != nil },
+                                 set: { if !$0 { deletingSubscription = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Excluir assinatura", role: .destructive) {
+                if let deletingSubscription {
+                    context.delete(deletingSubscription)
+                }
+                deletingSubscription = nil
+            }
+            if let deletingSubscription,
+               !futureCharges(of: deletingSubscription).isEmpty {
+                Button("Excluir assinatura e cobranças futuras", role: .destructive) {
+                    for charge in futureCharges(of: deletingSubscription) {
+                        SubscriptionService.deleteCharge(charge, context: context)
+                    }
+                    context.delete(deletingSubscription)
+                    self.deletingSubscription = nil
+                }
+            }
+            Button("Cancelar", role: .cancel) { deletingSubscription = nil }
+        } message: {
+            Text("Cobranças já geradas ficam no histórico, salvo se você excluir as futuras também.")
+        }
         .confirmationDialog(
             "Excluir o cartão \(deleting?.name ?? "")?",
             isPresented: Binding(get: { deleting != nil },
@@ -129,20 +220,57 @@ struct CardView: View {
     }
 
     private func delete(_ card: CardConfig) {
-        // Exclusão completa: compras do cartão saem junto, sem órfãs.
-        // Inclui compras antigas sem cardID se este for o primeiro.
+        // Exclusão completa: compras e assinaturas do cartão saem
+        // junto, sem órfãs. Inclui compras antigas sem cardID se
+        // este for o primeiro. Cobrança de assinatura leva o
+        // lançamento ligado a ela.
         for purchase in purchases(of: card) {
-            context.delete(purchase)
+            if purchase.isSubscriptionCharge {
+                SubscriptionService.deleteCharge(purchase, context: context)
+            } else {
+                context.delete(purchase)
+            }
+        }
+        for subscription in subscriptions where subscription.cardID == card.id {
+            context.delete(subscription)
         }
         context.delete(card)
+    }
+
+    /// Cobranças futuras já geradas: mês atual em diante, sem
+    /// pagamento. São as que a exclusão pode levar junto.
+    private func futureCharges(of subscription: CardSubscription) -> [CardPurchase] {
+        let key = SubscriptionService.currentMonthKey
+        return SubscriptionService.charges(of: subscription, in: purchases)
+            .filter { $0.subscriptionMonthKey >= key && $0.paidInstallments == 0 }
+    }
+
+    private func togglePause(_ subscription: CardSubscription) {
+        subscription.isActive.toggle()
+        if subscription.isActive {
+            // Reativar gera o mês atual se ele ainda não existe.
+            let key = SubscriptionService.currentMonthKey
+            let exists = purchases.contains {
+                $0.subscriptionID == subscription.id
+                    && $0.subscriptionMonthKey == key
+            }
+            if !exists { subscription.lastGeneratedMonthKey = "" }
+            SubscriptionService.generateCurrentMonth(context: context)
+        }
     }
 
     private var deleteMessage: String {
         guard let deleting else { return "" }
         let linked = purchases(of: deleting).count
-        if linked == 0 { return "Sem compras vinculadas." }
-        if linked == 1 { return "A compra deste cartão será excluída também." }
-        return "As \(linked) compras deste cartão serão excluídas também."
+        let subs = subscriptions.filter { $0.cardID == deleting.id }.count
+        var parts: [String] = []
+        if linked == 1 { parts.append("1 compra") }
+        if linked > 1 { parts.append("\(linked) compras") }
+        if subs == 1 { parts.append("1 assinatura") }
+        if subs > 1 { parts.append("\(subs) assinaturas") }
+        if parts.isEmpty { return "Sem compras ou assinaturas vinculadas." }
+        return parts.joined(separator: " e ")
+            + " deste cartão serão excluídas também."
     }
 
     // MARK: - Card visual do cartão
@@ -312,14 +440,91 @@ struct CardView: View {
         return parts.joined(separator: " · ")
     }
 
+    // MARK: - Linha de assinatura
+
+    private func subscriptionRow(_ subscription: CardSubscription) -> some View {
+        let cardName = cards.first(where: { $0.id == subscription.cardID })?.name
+        let status = subscription.isEnded ? "Encerrada"
+            : subscription.isActive ? nil : "Pausada"
+        let detail = ["Dia \(subscription.billingDay) de cada mês",
+                      cardName, subscription.category]
+            .compactMap { $0 }.joined(separator: " · ")
+        return HStack(alignment: .center, spacing: DS.space3) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .font(DS.iconFont)
+                .foregroundStyle(Theme.accentText)
+                .frame(width: DS.iconTileSize, height: DS.iconTileSize)
+                .background(Theme.accentText.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DS.space1) {
+                HStack(spacing: DS.space2) {
+                    Text(subscription.name)
+                        .itemTitleStyle()
+                        .foregroundStyle(subscription.isActive && !subscription.isEnded
+                                         ? Color.primary : Theme.secondaryText)
+                        .lineLimit(1)
+                    if let status {
+                        StatusChip(text: status, color: Theme.secondaryText)
+                    }
+                }
+                Text(detail)
+                    .captionStyle()
+                    .lineLimit(1)
+            }
+            Spacer(minLength: DS.space2)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("\(money(subscription.amount, hidden: hideValues))/mês")
+                    .itemTitleStyle()
+                    .monospacedDigit()
+                    .foregroundStyle(subscription.isActive && !subscription.isEnded
+                                     ? Color.primary : Theme.secondaryText)
+                    .lineLimit(1)
+                    .padding(.top, DS.space2)
+                HStack(spacing: 0) {
+                    if !subscription.isEnded {
+                        Button { togglePause(subscription) } label: {
+                            Image(systemName: subscription.isActive
+                                  ? "pause.circle" : "play.circle")
+                                .iconActionStyle()
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.secondaryText)
+                        .accessibilityLabel(subscription.isActive
+                            ? "Pausar assinatura \(subscription.name)"
+                            : "Reativar assinatura \(subscription.name)")
+                    }
+                    Button { editingSubscription = subscription } label: {
+                        Image(systemName: "pencil").iconActionStyle()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityLabel("Editar assinatura \(subscription.name)")
+                    Button { deletingSubscription = subscription } label: {
+                        Image(systemName: "trash").iconActionStyle()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.dangerText)
+                    .accessibilityLabel("Excluir assinatura \(subscription.name)")
+                }
+            }
+        }
+        .padding(.vertical, DS.space2)
+        .accessibilityElement(children: .contain)
+    }
+
     private func purchaseRow(_ purchase: CardPurchase) -> some View {
         let cardName = cards.first(where: { $0.id == purchase.cardID })?.name
             ?? (purchase.cardID == nil ? cards.first?.name : nil)
-        let detail = purchase.isFinished
+        let detail = purchase.isSubscriptionCharge
+            ? (purchase.isFinished ? "Assinatura · quitada" : "Assinatura · cobrança do mês")
+            : purchase.isFinished
             ? "Quitado · \(purchase.installments)x de \(money(purchase.installmentValue, hidden: hideValues))"
             : "Parcela \(purchase.paidInstallments + 1) de \(purchase.installments) · \(money(purchase.installmentValue, hidden: hideValues))/mês"
         return HStack(alignment: .center, spacing: DS.space3) {
-            Image(systemName: purchase.isFinished ? "checkmark.circle.fill" : "bag.fill")
+            Image(systemName: purchase.isFinished ? "checkmark.circle.fill"
+                  : purchase.isSubscriptionCharge ? "arrow.triangle.2.circlepath"
+                  : "bag.fill")
                 .font(DS.iconFont)
                 .foregroundStyle(Theme.accentText)
                 .frame(width: DS.iconTileSize, height: DS.iconTileSize)
@@ -360,13 +565,29 @@ struct CardView: View {
                 Text(purchase.purchaseDate.shortText)
                     .captionStyle()
                 HStack(spacing: 0) {
-                    Button { editingPurchase = purchase } label: {
+                    Button {
+                        // Cobrança de assinatura se edita na assinatura.
+                        if let subID = purchase.subscriptionID,
+                           let sub = subscriptions.first(where: { $0.id == subID }) {
+                            editingSubscription = sub
+                        } else {
+                            editingPurchase = purchase
+                        }
+                    } label: {
                         Image(systemName: "pencil").iconActionStyle()
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.secondaryText)
-                    .accessibilityLabel("Editar compra \(purchase.desc)")
-                    Button { context.delete(purchase) } label: {
+                    .accessibilityLabel(purchase.isSubscriptionCharge
+                        ? "Editar assinatura \(purchase.desc)"
+                        : "Editar compra \(purchase.desc)")
+                    Button {
+                        if purchase.isSubscriptionCharge {
+                            SubscriptionService.deleteCharge(purchase, context: context)
+                        } else {
+                            context.delete(purchase)
+                        }
+                    } label: {
                         Image(systemName: "trash").iconActionStyle()
                     }
                     .buttonStyle(.plain)
@@ -1215,6 +1436,191 @@ struct CardPurchaseFormView: View {
     }
 }
 
+// MARK: - Popup Adicionar/Editar assinatura
+
+struct SubscriptionFormView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    let subscription: CardSubscription?
+    let cards: [CardConfig]
+
+    @State private var name = ""
+    @State private var amountText = ""
+    @State private var billingDay = 10
+    @State private var billingDayValid = true
+    @State private var category = "Assinaturas"
+    @State private var cardID: UUID?
+    @State private var isActive = true
+    @State private var startDate = Date()
+    @State private var hasEndDate = false
+    @State private var endDate = Date()
+    @State private var loaded = false
+
+    private var amount: Double {
+        Double(amountText.replacingOccurrences(of: ",", with: ".")) ?? 0
+    }
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespaces).isEmpty
+            && amount > 0 && billingDayValid && cardID != nil
+            && (!hasEndDate || endDate >= startDate)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetHeader(title: subscription == nil
+                            ? "Adicionar assinatura" : "Editar assinatura",
+                        subtitle: "Cobrança mensal no cartão") { dismiss() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.space6) {
+                    GroupedCard {
+                        FieldRow(label: "Nome",
+                                 placeholder: "Ex.: Netflix",
+                                 text: $name)
+                        Hairline()
+                        FieldRow(label: "Valor por mês (R$)",
+                                 placeholder: "Ex.: 39,90",
+                                 text: $amountText, decimal: true)
+                        Hairline()
+                        FormRow(label: "Cartão") {
+                            Picker("Cartão", selection: $cardID) {
+                                ForEach(cards) { card in
+                                    Text(card.name).tag(UUID?.some(card.id))
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .tint(Theme.accentText)
+                        }
+                        Hairline()
+                        FormRow(label: "Categoria") {
+                            Picker("Categoria", selection: $category) {
+                                ForEach(expenseCategories, id: \.self) {
+                                    Text($0).tag($0)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .tint(Theme.accentText)
+                        }
+                    }
+
+                    DayField(label: "Dia da cobrança",
+                             icon: "arrow.triangle.2.circlepath",
+                             day: $billingDay, isValid: $billingDayValid)
+
+                    GroupedCard {
+                        DateField(label: "Início", date: $startDate)
+                            .padding(.vertical, DS.space2)
+                        Hairline()
+                        FormRow(label: "Tem data de fim") {
+                            Toggle("Tem data de fim", isOn: $hasEndDate)
+                                .labelsHidden()
+                                .tint(Theme.accentText)
+                        }
+                        if hasEndDate {
+                            Hairline()
+                            DateField(label: "Fim", date: $endDate)
+                                .padding(.vertical, DS.space2)
+                        }
+                        Hairline()
+                        FormRow(label: "Ativa") {
+                            Toggle("Ativa", isOn: $isActive)
+                                .labelsHidden()
+                                .tint(Theme.accentText)
+                        }
+                    }
+
+                    Text("A cobrança do mês entra sozinha na fatura e no extrato. Pausar para as próximas; as já geradas ficam.")
+                        .captionStyle()
+                }
+                .padding(.horizontal, DS.space6)
+                .padding(.top, DS.space2)
+                .padding(.bottom, DS.space6)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .appBackground()
+        .safeAreaInset(edge: .bottom) {
+            Button { save() } label: {
+                Text(subscription == nil ? "Adicionar assinatura"
+                     : "Salvar alterações")
+                    .frame(maxWidth: .infinity, minHeight: DS.space12)
+            }
+            .primaryButton()
+            .disabled(!canSave)
+            .padding(.horizontal, DS.space6)
+            .padding(.vertical, DS.space3)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            .background(.ultraThinMaterial)
+        }
+        .onAppear { loadValues() }
+        #if os(macOS)
+        .frame(minWidth: 440, minHeight: 560)
+        #endif
+    }
+
+    private func loadValues() {
+        guard !loaded else { return }
+        loaded = true
+        if let subscription {
+            name = subscription.name
+            amountText = String(format: "%.2f", subscription.amount)
+                .replacingOccurrences(of: ".", with: ",")
+            billingDay = subscription.billingDay
+            category = subscription.category
+            cardID = subscription.cardID ?? cards.first?.id
+            isActive = subscription.isActive
+            startDate = subscription.startDate
+            hasEndDate = subscription.endDate != nil
+            endDate = subscription.endDate ?? Date()
+        } else {
+            cardID = cards.first?.id
+        }
+    }
+
+    private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        if let subscription {
+            let wasActive = subscription.isActive
+            subscription.name = trimmed
+            subscription.amount = amount
+            subscription.billingDay = min(max(billingDay, 1), 31)
+            subscription.category = category
+            subscription.cardID = cardID
+            subscription.isActive = isActive
+            subscription.startDate = startDate
+            subscription.endDate = hasEndDate ? endDate : nil
+            SubscriptionService.syncCurrentCharge(of: subscription,
+                                                  context: context)
+            if isActive && !wasActive {
+                let key = SubscriptionService.currentMonthKey
+                let exists = (try? context.fetch(
+                    FetchDescriptor<CardPurchase>()))?.contains {
+                    $0.subscriptionID == subscription.id
+                        && $0.subscriptionMonthKey == key
+                } ?? false
+                if !exists { subscription.lastGeneratedMonthKey = "" }
+            }
+            if isActive {
+                SubscriptionService.generateCurrentMonth(context: context)
+            }
+        } else {
+            let sub = CardSubscription(
+                name: trimmed, amount: amount, billingDay: billingDay,
+                category: category, cardID: cardID, isActive: isActive,
+                startDate: startDate, endDate: hasEndDate ? endDate : nil)
+            context.insert(sub)
+            if isActive {
+                SubscriptionService.generateCurrentMonth(context: context)
+            }
+        }
+        try? context.save()
+        dismiss()
+    }
+}
+
 // MARK: - Pagar fatura (por cartão)
 
 struct PayInvoiceView: View {
@@ -1387,13 +1793,33 @@ struct PayInvoiceView: View {
     }
 
     private func confirmPayment() {
+        // Assinatura já entrou no extrato como despesa da categoria
+        // na cobrança do mês. No pagamento, a parte dela sai da
+        // conta como transferência (sem conta de destino), para o
+        // saldo cair pela fatura inteira sem contar a despesa de
+        // novo. O restante vira despesa "Dívidas", como antes.
+        var subscriptionPart = 0.0
+        var otherPart = 0.0
         for purchase in purchases where !purchase.isFinished {
+            if purchase.isSubscriptionCharge {
+                subscriptionPart += purchase.installmentValue
+            } else {
+                otherPart += purchase.installmentValue
+            }
             purchase.paidInstallments += 1
         }
-        context.insert(FinanceTransaction(
-            kind: .despesa, desc: "Fatura \(card.name)",
-            amount: invoice, category: "Dívidas",
-            accountID: accountID))
+        if otherPart > 0 {
+            context.insert(FinanceTransaction(
+                kind: .despesa, desc: "Fatura \(card.name)",
+                amount: otherPart, category: "Dívidas",
+                accountID: accountID))
+        }
+        if subscriptionPart > 0 {
+            context.insert(FinanceTransaction(
+                kind: .transferencia, desc: "Fatura \(card.name) · assinaturas",
+                amount: subscriptionPart, category: "Assinaturas",
+                accountID: accountID, toAccountID: nil))
+        }
         dismiss()
     }
 }
