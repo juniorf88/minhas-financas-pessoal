@@ -1,19 +1,29 @@
 import SwiftUI
 import SwiftData
-import Charts
-#if os(iOS)
-import UIKit
-#endif
 
-// Visão geral em formato de dashboard (hero com árvore do saldo,
-// orçamento, contas, pendências e transações), mantendo a identidade
-// verde vivo + grafite e Liquid Glass.
+// Visão geral na composição do mockup aprovado (30/12/2026):
+// cabeçalho com data, saudação e "Nova transação"; hero em gradiente
+// verde profundo → grafite com saldo total dominante, variação do
+// mês, ações e árvore grande à direita; grade de cards alinhados —
+// Orçamento do mês | Despesas por categoria (anel 3D/plano) | Contas
+// e, abaixo, Contas a pagar | Transações recentes. No iPhone a mesma
+// composição empilhada: hero, orçamento, anel, contas, contas a
+// pagar, transações. Dados reais do SwiftData; categoria sem gasto
+// não aparece e mês sem despesa mostra estado vazio no card do anel.
+// Alturas fixas por linha: trocar de mês nunca muda o tamanho dos
+// cards (layout shift zero); só o redimensionamento da janela muda
+// a grade.
 
 struct OverviewView: View {
+    /// Troca de aba a partir dos links "Ver todas"/"Ver extrato".
+    var navigate: (AppTab) -> Void = { _ in }
+
     @AppStorage("hideValues") private var hideValues = false
     @AppStorage("userName") private var userName = ""
     @AppStorage("monthlyBudget") private var monthlyBudget = 0.0
+    @AppStorage("expensesDonut3D") private var donut3D = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.modelContext) private var context
     @Query(sort: \Account.createdAt) private var accounts: [Account]
     @Query private var transactions: [FinanceTransaction]
     @Query private var bills: [FixedBill]
@@ -23,26 +33,22 @@ struct OverviewView: View {
 
     @State private var monthOffset = 0
     @State private var showingCalendar = false
+    @State private var showingNewTransaction = false
     @State private var showingTransfer = false
     @State private var showingReport = false
     @State private var showingBudgetEditor = false
-    @State private var selectedAccountID: UUID?
+    @State private var editingTransaction: FinanceTransaction?
 
     private var displayedDate: Date {
         Calendar.current.date(byAdding: .month, value: monthOffset, to: Date()) ?? Date()
     }
     private var year: Int { Calendar.current.component(.year, from: displayedDate) }
     private var month: Int { Calendar.current.component(.month, from: displayedDate) }
-    private var mainAccount: Account? { accounts.first(where: \.isMain) ?? accounts.first }
-    private var selectedAccount: Account? {
-        accounts.first(where: { $0.id == selectedAccountID }) ?? mainAccount
+    private var monthName: String {
+        displayedDate.formatted(.dateTime.month(.wide)
+            .locale(Locale(identifier: "pt_BR")))
     }
-    private var selectedIndex: Int {
-        guard let selectedAccount,
-              let index = accounts.firstIndex(where: { $0.id == selectedAccount.id })
-        else { return 0 }
-        return index
-    }
+
     private var totalBalance: Double {
         accounts.reduce(0) { $0 + Calc.balance(of: $1, transactions: transactions) }
     }
@@ -50,11 +56,21 @@ struct OverviewView: View {
         Calc.pendingToPay(bills: bills, payments: payments, purchases: purchases,
                           loans: loans, year: year, month: month)
     }
-    private var pendingReceive: Double {
+    private var monthIncome: Double {
         transactions
-            .filter { $0.kind == .receita && Calc.isSameMonth($0.date, year: year, month: month) }
+            .filter { $0.kind == .receita
+                      && Calc.isLinked($0, accounts: accounts)
+                      && Calc.isSameMonth($0.date, year: year, month: month) }
             .reduce(0) { $0 + $1.amount }
     }
+    private var monthExpensesTotal: Double {
+        Calc.expenses(transactions: transactions, year: year, month: month)
+            .filter { Calc.isLinked($0, accounts: accounts) }
+            .reduce(0) { $0 + $1.amount }
+    }
+    /// Variação do mês exibido: receitas menos despesas (todas as contas).
+    private var netMonth: Double { monthIncome - monthExpensesTotal }
+
     private var greeting: String {
         switch Calendar.current.component(.hour, from: Date()) {
         case 6..<12: return "Bom dia"
@@ -62,778 +78,899 @@ struct OverviewView: View {
         default: return "Boa noite"
         }
     }
-
-    // Receitas/despesas do mês na conta selecionada.
-    private func monthFlow(kind: TransactionKind) -> Double {
-        guard let account = selectedAccount else { return 0 }
-        return transactions
-            .filter { $0.kind == kind && $0.accountID == account.id
-                      && Calc.isSameMonth($0.date, year: year, month: month) }
-            .reduce(0) { $0 + $1.amount }
+    private var todayText: String {
+        Date().formatted(.dateTime.weekday(.wide).day().month(.wide)
+            .locale(Locale(identifier: "pt_BR")))
+            .capitalized
     }
 
-    /// Saúde da árvore do hero (0 = seca, 1 = copa cheia), normalizada
-    /// para não depender do saldo absoluto cru: combina uma escala
-    /// saturante (R$ 100 é broto, R$ 10 mil é copa cheia), a cobertura
-    /// da meta de orçamento (3 meses de meta = cheia) e um empurrão
-    /// modesto da posição relativa entre as contas. Saldo <= 0 é seca.
-    private func treeHealth(for account: Account) -> Double {
-        let balance = Calc.balance(of: account, transactions: transactions)
-        guard balance > 0 else { return 0 }
-        let saturating = balance / (balance + 2_500)
+    /// Saúde da árvore do hero (0 = seca, 1 = copa cheia), a partir do
+    /// saldo total: escala saturante (R$ 100 é broto, R$ 10 mil é copa
+    /// cheia) combinada à cobertura da meta (3 meses de meta = cheia).
+    /// Saldo <= 0 é seca.
+    private var treeHealth: Double {
+        guard totalBalance > 0 else { return 0 }
+        let saturating = totalBalance / (totalBalance + 2_500)
         let budgetCoverage = monthlyBudget > 0
-            ? min(balance / (monthlyBudget * 3), 1) : 0
-        let maxBalance = accounts
-            .map { Calc.balance(of: $0, transactions: transactions) }
-            .max() ?? balance
-        let relative = maxBalance > 0 ? min(balance / maxBalance, 1) * 0.85 : 0
-        return min(max(saturating, budgetCoverage, min(relative, saturating + 0.35)), 1)
-    }
-
-    /// Estado da árvore em palavras — sinal gentil, sem julgamento.
-    private func treeStateLabel(health: Double) -> String {
-        switch health {
-        case ..<0.02: return "Precisa de água"
-        case ..<0.25: return "Broto"
-        case ..<0.55: return "Crescimento"
-        case ..<0.80: return "Florescimento"
-        default: return "Copa cheia"
-        }
-    }
-
-    private var monthExpensesTotal: Double {
-        Calc.expenses(transactions: transactions, year: year, month: month)
-            .reduce(0) { $0 + $1.amount }
+            ? min(totalBalance / (monthlyBudget * 3), 1) : 0
+        return min(max(saturating, budgetCoverage), 1)
     }
 
     private var expensesByCategory: [(category: String, total: Double)] {
-        Dictionary(grouping: Calc.expenses(transactions: transactions, year: year, month: month),
+        Dictionary(grouping: Calc.expenses(transactions: transactions, year: year, month: month)
+                       .filter { Calc.isLinked($0, accounts: accounts) },
                    by: \.category)
             .map { (category: $0.key, total: $0.value.reduce(0) { $0 + $1.amount }) }
             .sorted { $0.total > $1.total }
     }
 
-    private var recentTransactions: [FinanceTransaction] {
-        Array(transactions.sorted { $0.date > $1.date }.prefix(6))
+    /// Fatias do anel: até 5 linhas na legenda; acima disso as menores
+    /// somam em "Outras" para o total do centro continuar exato.
+    private var donutSlices: [DonutSlice] {
+        let categories = expensesByCategory
+        guard categories.count > 5 else {
+            return categories.map {
+                DonutSlice(id: $0.category, label: $0.category, value: $0.total,
+                           color: Theme.categoryColor($0.category))
+            }
+        }
+        var slices = categories.prefix(4).map {
+            DonutSlice(id: $0.category, label: $0.category, value: $0.total,
+                       color: Theme.categoryColor($0.category))
+        }
+        slices.append(DonutSlice(
+            id: "Outras", label: "Outras",
+            value: categories.dropFirst(4).reduce(0) { $0 + $1.total },
+            color: Theme.secondaryText))
+        return slices
     }
 
-    /// Últimos 6 meses (receitas x despesas) da conta selecionada.
-    private var lastMonthsFlow: [(label: String, income: Double, expenses: Double)] {
-        guard let account = selectedAccount else { return [] }
-        let cal = Calendar.current
-        return (0..<6).reversed().compactMap { back -> (String, Double, Double)? in
-            guard let date = cal.date(byAdding: .month, value: -back, to: displayedDate) else { return nil }
-            let y = cal.component(.year, from: date)
-            let m = cal.component(.month, from: date)
-            let label = date.formatted(.dateTime.month(.abbreviated)
-                .locale(Locale(identifier: "pt_BR")))
-                .replacingOccurrences(of: ".", with: "")
-                .capitalized
-            let income = transactions
-                .filter { $0.kind == .receita && $0.accountID == account.id
-                          && Calc.isSameMonth($0.date, year: y, month: m) }
-                .reduce(0) { $0 + $1.amount }
-            let expenses = transactions
-                .filter { $0.kind == .despesa && $0.accountID == account.id
-                          && Calc.isSameMonth($0.date, year: y, month: m) }
-                .reduce(0) { $0 + $1.amount }
-            return (label, income, expenses)
-        }
+    private var unpaidBills: [FixedBill] {
+        bills
+            .filter { !Calc.isFixedPaid($0, payments: payments, year: year, month: month) }
+            .sorted { $0.dueDay < $1.dueDay }
+    }
+
+    private var recentTransactions: [FinanceTransaction] {
+        Array(transactions.sorted { $0.date > $1.date }.prefix(4))
     }
 
     var body: some View {
         GeometryReader { geo in
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    header
-                    if accounts.isEmpty {
-                        EmptyStateView(icon: "building.columns",
-                                       title: "Cadastre suas contas",
-                                       message: "Na aba Contas, cadastre cada conta e o saldo inicial.")
-                        pendingsCard
-                    } else {
-                        dashboard(width: geo.size.width)
-                    }
+                VStack(alignment: .leading, spacing: DS.space4) {
+                    header(width: geo.size.width)
                     if showingCalendar {
                         MonthCalendarView(year: year, month: month)
                     }
+                    heroCard(width: geo.size.width)
+                    dashboard(width: geo.size.width)
                 }
-                .padding(DS.cardPadding)
-                .frame(maxWidth: 1120)
+                .padding(.horizontal, DS.screenPadding)
+                .padding(.top, DS.space8)
+                .padding(.bottom, DS.space6)
+                .frame(maxWidth: 1240)
                 .frame(maxWidth: .infinity)
             }
+            // Respiro sob a toolbar translúcida: cabeçalho e hero
+            // nunca nascem cortados atrás da barra (Mac/iPad).
+            .contentMargins(.top, DS.space4, for: .scrollContent)
         }
         .appBackground()
         .navigationTitle("Visão geral")
         .toolbar { AppToolbar() }
+        .sheet(isPresented: $showingNewTransaction) { TransactionFormView() }
         .sheet(isPresented: $showingTransfer) { TransferFormView() }
         .sheet(isPresented: $showingReport) { MonthReportView(year: year, month: month) }
+        .sheet(item: $editingTransaction) { transaction in
+            TransactionFormView(editing: transaction)
+        }
         .sheet(isPresented: $showingBudgetEditor) {
             BudgetEditorView(budget: $monthlyBudget)
         }
-        .onAppear {
-            if selectedAccountID == nil { selectedAccountID = mainAccount?.id }
-        }
     }
 
-    private func select(_ account: Account) {
-        guard account.id != selectedAccountID else { return }
-        #if os(iOS)
-        UISelectionFeedbackGenerator().selectionChanged()
-        #endif
-        // Sem withAnimation global: ele animava qualquer mudança de
-        // frame e o hero "morfava" de tamanho ao trocar de conta.
-        // As animações são locais (árvore, contagem do saldo, fade
-        // do cartão), dentro de frames fixos.
-        selectedAccountID = account.id
-    }
+    // MARK: Grade (mockup: 3 cards + 2 cards; iPhone empilhado)
 
-    /// Dashboard: em telas largas (iPad/Mac) grade de 2 colunas com o
-    /// hero em largura total; no iPhone empilhado. Ordem de leitura
-    /// (visual e VoiceOver): hero → orçamento/categorias → contas →
-    /// pendências → últimas transações.
-    /// Altura única de todos os cards abaixo do hero: nenhum card
-    /// muda de tamanho por conteúdo, conta ou mês (layout shift zero).
-    private let dashboardCardHeight: CGFloat = 500
+    private let rowOneHeight: CGFloat = 352
+    private let rowTwoHeight: CGFloat = 384
 
     @ViewBuilder
     private func dashboard(width: CGFloat) -> some View {
-        // Largura do conteúdo: janela (limitada a 1120) menos o
-        // padding da página. Só muda ao redimensionar a janela.
-        heroCard(width: max(0, min(width, 1120) - 32))
+        if width >= 1080 {
+            // Mac/iPad largo: Orçamento | Anel | Contas, alturas iguais.
+            HStack(alignment: .top, spacing: DS.space4) {
+                budgetCard.frame(maxWidth: .infinity)
+                donutCard(donutSize: width >= 1280 ? 176 : 144,
+                          legendRowHeight: 36).frame(maxWidth: .infinity)
+                accountsCard.frame(maxWidth: .infinity)
+            }
+            .frame(height: rowOneHeight)
+            HStack(alignment: .top, spacing: DS.space4) {
+                billsCard.frame(maxWidth: .infinity)
+                recentCard.frame(maxWidth: .infinity)
+            }
+            .frame(height: rowTwoHeight)
+        } else if width >= 680 {
+            HStack(alignment: .top, spacing: DS.space4) {
+                budgetCard.frame(maxWidth: .infinity)
+                donutCard(donutSize: 144, legendRowHeight: 36).frame(maxWidth: .infinity)
+            }
+            .frame(height: rowOneHeight)
+            HStack(alignment: .top, spacing: DS.space4) {
+                accountsCard.frame(maxWidth: .infinity)
+                billsCard.frame(maxWidth: .infinity)
+            }
+            .frame(height: rowTwoHeight)
+            recentCard.frame(height: rowTwoHeight)
+        } else {
+            budgetCard.frame(height: rowOneHeight)
+            donutCard(donutSize: 144, legendRowHeight: 36).frame(height: rowOneHeight)
+            accountsCard.frame(height: rowOneHeight)
+            billsCard.frame(height: rowTwoHeight)
+            recentCard.frame(height: rowTwoHeight)
+        }
+    }
+
+    // MARK: Cabeçalho (data, título, saudação, ações)
+
+    @ViewBuilder
+    private func header(width: CGFloat) -> some View {
         if width >= 680 {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16, alignment: .top),
-                                GridItem(.flexible(), spacing: 16, alignment: .top)],
-                      spacing: 16) {
-                budgetChartCard.frame(height: dashboardCardHeight)
-                accountsPager.frame(height: dashboardCardHeight)
-                pendingsCard.frame(height: dashboardCardHeight)
-                recentCard.frame(height: dashboardCardHeight)
+            HStack(alignment: .top, spacing: DS.space4) {
+                headerTexts
+                Spacer(minLength: DS.space2)
+                VStack(alignment: .trailing, spacing: DS.space2) {
+                    HStack(spacing: DS.space2) {
+                        headerIconButtons
+                        newTransactionButton
+                    }
+                    MonthSelector(monthOffset: $monthOffset,
+                                  text: displayedDate.monthYearText)
+                }
             }
         } else {
-            budgetChartCard.frame(height: dashboardCardHeight)
-            accountsPager.frame(height: dashboardCardHeight)
-            pendingsCard.frame(height: dashboardCardHeight)
-            recentCard.frame(height: dashboardCardHeight)
-        }
-    }
-
-    // MARK: Cabeçalho
-
-    private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(userName.isEmpty ? greeting : "\(greeting), \(userName)")
-                    .screenTitleStyle()
-                Button {
-                    withAnimation(.snappy) { showingCalendar.toggle() }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "calendar")
-                        Text(displayedDate.monthYearText)
-                        Image(systemName: showingCalendar ? "chevron.up" : "chevron.down")
-                            .font(.caption)
-                    }
-                    .font(.subheadline.weight(.medium))
+            VStack(alignment: .leading, spacing: DS.space3) {
+                headerTexts
+                HStack(spacing: DS.space2) {
+                    newTransactionButton
+                    headerIconButtons
                 }
-                .secondaryButton()
-                .accessibilityLabel("Abrir calendário do mês")
+                MonthSelector(monthOffset: $monthOffset,
+                              text: displayedDate.monthYearText)
             }
-            Spacer()
-            ProfileAvatarView(size: 48)
         }
     }
 
-    // MARK: Hero com árvore do saldo
+    private var headerTexts: some View {
+        VStack(alignment: .leading, spacing: DS.space1) {
+            Text(todayText)
+                .font(DS.secondary)
+                .foregroundStyle(Theme.secondaryText)
+                .lineLimit(1)
+            Text("Visão geral").screenTitleStyle().lineLimit(1)
+            Text(userName.isEmpty
+                 ? "\(greeting). Aqui está o resumo do seu mês."
+                 : "\(greeting), \(userName). Aqui está o resumo do seu mês.")
+                .secondaryStyle()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
 
-    /// Altura fixa do hero: soma das seções internas de altura
-    /// reservada (abas 48 + linha principal 160 + barras 88 +
-    /// divisor 1 + total 24 + botões 44 + espaçamentos 60 +
-    /// padding 40 = 465). Trocar de conta NUNCA muda o tamanho do
-    /// box; ele só responde ao redimensionamento da janela.
-    private let heroHeight: CGFloat = 466
+    @ViewBuilder
+    private var headerIconButtons: some View {
+        headerIconButton("calendar",
+                         label: showingCalendar ? "Fechar calendário" : "Abrir calendário do mês") {
+            withAnimation(.snappy) { showingCalendar.toggle() }
+        }
+        headerIconButton("arrow.left.arrow.right", label: "Transferir") {
+            showingTransfer = true
+        }
+        headerIconButton("doc.text", label: "Relatório do mês") {
+            showingReport = true
+        }
+    }
+
+    private var newTransactionButton: some View {
+        Button {
+            showingNewTransaction = true
+        } label: {
+            Label("Nova transação", systemImage: "plus")
+                .font(DS.button)
+                .foregroundStyle(.white)
+                .padding(.horizontal, DS.space4)
+                .frame(minHeight: DS.buttonHeight)
+                .background(Theme.mainGradient,
+                            in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                 style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                               style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Nova transação")
+    }
+
+    private func headerIconButton(_ icon: String, label: String,
+                                  action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(DS.iconFont)
+                .foregroundStyle(Theme.accentText)
+                .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
+                .background(Theme.surfaceFill,
+                            in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                 style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: DS.radiusM,
+                                          style: .continuous)
+                    .strokeBorder(Theme.surfaceStroke, lineWidth: DS.hairline))
+                .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                               style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    // MARK: Hero (saldo total, variação do mês, árvore grande)
 
     private func heroCard(width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            accountTabs
-            if let account = selectedAccount {
-                HStack(alignment: .center, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            InstitutionBadge(account: account, size: 28)
-                            Text("\(account.name) · \(account.type.rawValue)\(account.isMain ? " · principal" : "")")
-                                .font(.caption.weight(.semibold))
-                                .textCase(.uppercase)
-                                .foregroundStyle(Theme.secondaryText)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        Text("Saldo da conta")
-                            .secondaryStyle()
-                        MoneyText(value: Calc.balance(of: account, transactions: transactions),
-                                  hidden: hideValues)
-                            .valueStyle(large: true)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                            .frame(height: 44, alignment: .leading)
-                        HStack(spacing: 14) {
-                            Label {
-                                MoneyText(value: monthFlow(kind: .receita), hidden: hideValues)
-                            } icon: {
-                                Image(systemName: "arrow.down.circle.fill")
-                            }
-                            .foregroundStyle(Theme.accentText)
-                            Label {
-                                MoneyText(value: monthFlow(kind: .despesa), hidden: hideValues)
-                            } icon: {
-                                Image(systemName: "arrow.up.circle.fill")
-                            }
-                            .foregroundStyle(Theme.dangerText)
-                        }
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(height: 22, alignment: .leading)
-                        Text("Receitas e despesas de \(displayedDate.monthYearText.lowercased()) nesta conta")
-                            .captionStyle()
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+        let wide = width >= 680
+        return Group {
+            if wide {
+                HStack(alignment: .center, spacing: DS.space4) {
+                    VStack(alignment: .leading, spacing: DS.space4) {
+                        heroTexts(wide: true)
+                        Spacer(minLength: 0)
+                        heroButtons
                     }
-                    // Coluna esquerda ocupa o espaço restante e trunca;
-                    // a árvore tem largura fixa e nunca é comprimida.
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    // Árvore do saldo: copa densa com saldo positivo,
-                    // seca no negativo. No modo privacidade ela fica
-                    // neutra e borrada, para não revelar o sinal.
-                    let health = treeHealth(for: account)
-                    VStack(spacing: 2) {
-                        TreeView(seed: selectedIndex,
-                                 health: hideValues ? 0.5 : health,
-                                 animated: !reduceMotion)
-                            .frame(width: 124, height: 124)
-                            .blur(radius: hideValues ? 6 : 0)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8),
-                                       value: health)
-                        Text(hideValues ? "Valores ocultos" : treeStateLabel(health: health))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.secondaryText)
-                            .lineLimit(1)
-                            .frame(width: 124, height: 18)
-                    }
-                    .frame(width: 124)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(hideValues
-                        ? "Árvore do saldo, valores ocultos"
-                        : "Árvore do saldo da conta \(account.name): \(treeStateLabel(health: health).lowercased()), saldo \(money(Calc.balance(of: account, transactions: transactions), hidden: false))")
+                    heroTree(size: 248)
                 }
-                .frame(height: 160)
-                monthlyBars
-                Divider()
-                HStack {
-                    Text("Total geral")
-                        .secondaryStyle()
-                        .lineLimit(1)
-                    Spacer()
-                    MoneyText(value: totalBalance, hidden: hideValues)
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-                }
-                .frame(height: 24)
-                GlassGroup(spacing: 12) {
-                    HStack(spacing: 12) {
-                        Button { showingTransfer = true } label: {
-                            Label("Transferir", systemImage: "arrow.left.arrow.right")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .secondaryButton()
-                        Button { showingReport = true } label: {
-                            Label("Relatório", systemImage: "doc.text")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .secondaryButton()
-                    }
-                    .frame(height: 44)
-                }
-            }
-        }
-        .padding(20)
-        // Tamanho determinado só pela janela: largura do container
-        // e altura fixa. Conteúdo da conta não mede o box.
-        .frame(width: width, height: heroHeight, alignment: .topLeading)
-        .glassCard(cornerRadius: 28)
-        // Animação local e segura: frames fixos, só cores/barras/
-        // contagem animam ao trocar de conta — nunca o tamanho.
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25),
-                   value: selectedAccountID)
-    }
-
-    /// Abas de contas por identidade visual: badge da instituição
-    /// (cor + monograma; carteira = ícone) e nome só na selecionada,
-    /// para não confundir. Alvo de toque mínimo de 44pt.
-    private var accountTabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(accounts) { account in
-                    let isSelected = account.id == selectedAccount?.id
-                    Button {
-                        select(account)
-                    } label: {
-                        HStack(spacing: 8) {
-                            InstitutionBadge(account: account, size: 32)
-                            Text(account.name)
-                                .font(.subheadline.weight(isSelected ? .bold : .medium))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        .padding(.horizontal, 12)
-                        // Largura fixa: selecionar (negrito) ou nome
-                        // longo não empurra o layout das abas.
-                        .frame(width: 156, height: 44)
-                        .foregroundStyle(isSelected ? Color.white : Color.primary)
-                        .background(isSelected ? Theme.accentText : Color.primary.opacity(0.08),
-                                    in: Capsule())
-                        .overlay(
-                            Capsule().strokeBorder(
-                                isSelected ? Theme.accentText : Color.clear, lineWidth: 2)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Conta \(account.name), \(account.type.rawValue)\(isSelected ? ", selecionada" : "")")
-                    .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .frame(height: 48)
-    }
-
-    private var monthlyBars: some View {
-        let flow = lastMonthsFlow
-        let maxValue = max(flow.map { max($0.income, $0.expenses) }.max() ?? 0, 1)
-        let hasData = flow.contains { $0.income > 0 || $0.expenses > 0 }
-        return VStack(alignment: .leading, spacing: 8) {
-            if hasData {
-                HStack(alignment: .bottom, spacing: 10) {
-                    ForEach(Array(flow.enumerated()), id: \.offset) { _, item in
-                        VStack(spacing: 4) {
-                            HStack(alignment: .bottom, spacing: 3) {
-                                RoundedRectangle(cornerRadius: 3)
-                                    .fill(Theme.vividGreen)
-                                    .frame(width: 9, height: max(3, 40 * item.income / maxValue))
-                                RoundedRectangle(cornerRadius: 3)
-                                    .fill(Theme.secondaryText.opacity(0.65))
-                                    .frame(width: 9, height: max(3, 40 * item.expenses / maxValue))
-                            }
-                            Text(item.label)
-                                .font(.caption2).foregroundStyle(Theme.secondaryText)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(item.label): receitas \(money(item.income, hidden: hideValues)), despesas \(money(item.expenses, hidden: hideValues))")
-                    }
-                }
-                HStack(spacing: 14) {
-                    Label("Receitas", systemImage: "square.fill")
-                        .foregroundStyle(Theme.vividGreen)
-                    Label("Despesas", systemImage: "square.fill")
-                        .foregroundStyle(Theme.secondaryText)
-                }
-                .font(.caption)
-                .labelStyle(.titleAndIcon)
+                .frame(minHeight: 304, maxHeight: 304)
             } else {
-                Label("Sem lançamentos recentes nesta conta.",
-                      systemImage: "chart.bar")
-                    .secondaryStyle()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        // Altura reservada idêntica com/sem lançamentos: trocar para
-        // uma conta sem movimento não encolhe o hero.
-        .frame(height: 88, alignment: .topLeading)
-        .blur(radius: hideValues && hasData ? 5 : 0)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: hideValues)
-    }
-
-    // MARK: Orçamento e gastos (gráfico mês a mês: meta x pago x pendente)
-
-    private struct BudgetMonth: Identifiable {
-        let id: Int
-        let label: String
-        let paid: Double
-        let pending: Double
-        let isDisplayed: Bool
-    }
-
-    /// Últimos 6 meses até o mês exibido: pago = despesas realizadas;
-    /// pendente = fixas não pagas do mês e, no mês atual/futuro,
-    /// fatura vigente + parcelas de empréstimos (mesma lógica das
-    /// pendências). Meses passados não repetem fatura/parcelas atuais.
-    private var budgetMonths: [BudgetMonth] {
-        let cal = Calendar.current
-        let now = cal.dateComponents([.year, .month], from: Date())
-        let nowKey = (now.year ?? 0) * 12 + (now.month ?? 0)
-        return (0..<6).reversed().compactMap { back -> BudgetMonth? in
-            guard let date = cal.date(byAdding: .month, value: -back, to: displayedDate)
-            else { return nil }
-            let y = cal.component(.year, from: date)
-            let m = cal.component(.month, from: date)
-            let label = date.formatted(.dateTime.month(.abbreviated)
-                .locale(Locale(identifier: "pt_BR")))
-                .replacingOccurrences(of: ".", with: "")
-                .capitalized
-            let paid = Calc.expenses(transactions: transactions, year: y, month: m)
-                .reduce(0) { $0 + $1.amount }
-            var pending = bills
-                .filter { !Calc.isFixedPaid($0, payments: payments, year: y, month: m) }
-                .reduce(0) { $0 + $1.amount }
-            if y * 12 + m >= nowKey {
-                pending += Calc.currentInvoice(purchases: purchases)
-                pending += loans.filter { !$0.isFinished }
-                    .reduce(0) { $0 + $1.installmentAmount }
-            }
-            return BudgetMonth(id: y * 12 + m, label: label, paid: paid,
-                               pending: pending, isDisplayed: back == 0)
-        }
-    }
-
-    private var budgetChartCard: some View {
-        let months = budgetMonths
-        let current = months.last
-        return VStack(alignment: .leading, spacing: 12) {
-            CardHeader(title: "Orçamento", icon: "chart.bar.fill") {
-                Button(monthlyBudget > 0 ? "Editar meta" : "Definir meta") {
-                    showingBudgetEditor = true
-                }
-                .tertiaryButton()
-            }
-            // Resumo do mês exibido: orçamento, pago e pendente.
-                // Estrutura sempre presente (mesmo sem dados) para o
-                // card nunca mudar de altura ao trocar conta/mês.
-                HStack(alignment: .top, spacing: 16) {
-                    budgetSummaryItem("Orçamento", monthlyBudget, color: Theme.accentText)
-                    budgetSummaryItem("Pago", current?.paid ?? 0, color: Theme.accentText)
-                    budgetSummaryItem("Pendente", current?.pending ?? 0, color: Theme.dangerText)
-                    Spacer(minLength: 0)
-                }
-                budgetChart(months: months)
-                Text(monthlyBudget > 0
-                     ? "Verde: pago. Vermelho: pendente. Linha tracejada: meta mensal."
-                     : "Verde: pago. Vermelho: pendente. Defina uma meta para ver a linha.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondaryText)
-                    .frame(height: 36, alignment: .topLeading)
-            Divider()
-                Text("Categorias")
-                    .font(.subheadline.weight(.semibold))
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(0..<4, id: \.self) { index in
-                        if index < expensesByCategory.count {
-                        let item = expensesByCategory[index]
-                        HStack(spacing: 8) {
-                            Circle().fill(Theme.categoryColor(item.category))
-                                .frame(width: 10, height: 10)
-                            Text(item.category)
-                            Spacer()
-                            MoneyText(value: item.total, hidden: hideValues)
-                                .foregroundStyle(Theme.secondaryText)
-                            Text(monthExpensesTotal > 0
-                                 ? "\(Int((item.total / monthExpensesTotal * 100).rounded()))%"
-                                 : "0%")
-                                .foregroundStyle(Theme.secondaryText)
-                                .frame(width: 44, alignment: .trailing)
-                        }
-                        .font(.subheadline)
-                        .frame(height: 22)
-                        .accessibilityElement(children: .combine)
-                        } else {
-                            Text(index == 0 ? "Sem categorias neste mês" : " ")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.secondaryText)
-                                .frame(height: 22, alignment: .leading)
-                                .accessibilityHidden(index != 0)
-                        }
+                VStack(alignment: .leading, spacing: DS.space4) {
+                    HStack(alignment: .center, spacing: DS.space3) {
+                        heroTexts(wide: false)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        heroTree(size: 128)
                     }
+                    heroButtons
                 }
-        }
-        .padding(DS.cardPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassCard()
-    }
-
-    private func budgetSummaryItem(_ title: String, _ value: Double, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(color)
-            MoneyText(value: value, hidden: hideValues)
-                .font(.headline.weight(.bold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func budgetChart(months: [BudgetMonth]) -> some View {
-        Chart {
-            ForEach(months) { month in
-                BarMark(x: .value("Mês", month.label),
-                        y: .value("Pago", month.paid))
-                    .foregroundStyle(Theme.vividGreen)
-                    .position(by: .value("Tipo", "Pago"))
-                    .cornerRadius(4)
-                    .opacity(month.isDisplayed ? 1 : 0.55)
-                BarMark(x: .value("Mês", month.label),
-                        y: .value("Pendente", month.pending))
-                    .foregroundStyle(Theme.dangerText)
-                    .position(by: .value("Tipo", "Pendente"))
-                    .cornerRadius(4)
-                    .opacity(month.isDisplayed ? 1 : 0.55)
-            }
-            if monthlyBudget > 0 {
-                RuleMark(y: .value("Orçamento", monthlyBudget))
-                    .foregroundStyle(Theme.accentText)
-                    .lineStyle(StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .annotation(position: .top, alignment: .leading) {
-                        Text("Meta \(money(monthlyBudget, hidden: hideValues))")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Theme.accentText)
-                    }
+                .frame(minHeight: 256, maxHeight: 256)
             }
         }
-        .frame(height: 150)
-        .chartLegend(.hidden)
-        .chartYAxis {
-            AxisMarks(position: .leading) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let amount = value.as(Double.self) {
-                        Text(hideValues ? "••" : amount.formatted(
-                            .currency(code: "BRL").locale(Locale(identifier: "pt_BR"))
-                                .precision(.fractionLength(0))))
-                            .font(.caption2)
-                            .foregroundStyle(Theme.secondaryText)
-                    }
-                }
-            }
-        }
-        .chartXAxis {
-            AxisMarks { value in
-                AxisValueLabel {
-                    if let label = value.as(String.self) {
-                        Text(label)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.secondaryText)
-                    }
-                }
-            }
-        }
-        .blur(radius: hideValues ? 5 : 0)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: hideValues)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(budgetChartAccessibility(months: months))
-    }
-
-    private func budgetChartAccessibility(months: [BudgetMonth]) -> String {
-        if hideValues { return "Gráfico de orçamento com valores ocultos" }
-        let parts = months.map {
-            "\($0.label): pago \(money($0.paid, hidden: false)), pendente \(money($0.pending, hidden: false))"
-        }
-        let meta = monthlyBudget > 0 ? " Meta mensal de \(money(monthlyBudget, hidden: false))." : ""
-        return "Evolução mensal. " + parts.joined(separator: ". ") + "." + meta
-    }
-
-    // MARK: Suas contas (um cartão por vez, alternável)
-
-    /// Um cartão por vez, alternável por swipe, setas e indicadores.
-    /// Alternar também seleciona a conta do hero (sincronia visual).
-    private var accountsPager: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            CardHeader(title: "Contas", icon: "rectangle.stack.fill") {
-                if accounts.count > 1 {
-                    StatusChip(text: "\(selectedIndex + 1) de \(accounts.count)")
-                }
-            }
-            if let account = selectedAccount {
-                accountCard(account)
-                    .id(account.id)
-                    // Só fade: transição com movimento fazia a tela
-                    // "pular" para cima/baixo ao alternar contas.
-                    .transition(.opacity)
-                    .gesture(
-                        DragGesture(minimumDistance: 24)
-                            .onEnded { value in
-                                if value.translation.width < -24 {
-                                    stepAccount(by: 1)
-                                } else if value.translation.width > 24 {
-                                    stepAccount(by: -1)
-                                }
-                            }
-                    )
-            }
-            Spacer(minLength: 0)
-            // Linha de controles sempre presente (altura reservada),
-            // para o dashboard não mudar de altura ao alternar contas.
-            HStack(spacing: 8) {
-                if accounts.count > 1 {
-                    Button { stepAccount(by: -1) } label: {
-                        Image(systemName: "chevron.left").iconActionStyle()
-                    }
-                    .secondaryButton()
-                    .accessibilityLabel("Conta anterior")
-                    Spacer()
-                    if accounts.count <= 7 {
-                    HStack(spacing: 8) {
-                        ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
-                            Button { select(account) } label: {
-                                Circle()
-                                    .fill(index == selectedIndex
-                                          ? Theme.vividGreen
-                                          : Theme.secondaryText.opacity(0.45))
-                                    .frame(width: 10, height: 10)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Selecionar conta \(account.name)")
-                            .accessibilityAddTraits(index == selectedIndex
-                                                    ? [.isButton, .isSelected] : .isButton)
-                        }
-                    }
-                    }
-                    Spacer()
-                    Button { stepAccount(by: 1) } label: {
-                        Image(systemName: "chevron.right").iconActionStyle()
-                    }
-                    .secondaryButton()
-                    .accessibilityLabel("Próxima conta")
-                } else {
-                    Spacer()
-                    StatusChip(text: "1 de 1")
-                        .frame(minHeight: 44)
-                    Spacer()
-                }
-            }
-            .frame(height: 44)
-        }
-        .padding(DS.cardPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassCard()
-    }
-
-    private func stepAccount(by delta: Int) {
-        guard !accounts.isEmpty else { return }
-        let next = (selectedIndex + delta + accounts.count) % accounts.count
-        select(accounts[next])
-    }
-
-    private func accountCard(_ account: Account) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                InstitutionBadge(account: account, size: 48)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(account.name)
-                        .itemTitleStyle()
-                        .lineLimit(1)
-                    Text("\(account.type.rawValue)\(account.isMain ? " · principal" : "")")
-                        .font(.caption)
-                        .opacity(0.85)
-                }
-                Spacer()
-                // Espaço reservado: a estrela aparece/some sem mudar a altura.
-                Image(systemName: "star.fill")
-                    .opacity(account.isMain ? 1 : 0)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Saldo").font(.caption).opacity(0.85)
-                MoneyText(value: Calc.balance(of: account, transactions: transactions),
-                          hidden: hideValues)
-                    .valueStyle(large: true)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label("Entradas", systemImage: "arrow.down.circle.fill")
-                        .font(.caption.weight(.semibold))
-                    MoneyText(value: Calc.entries(of: account, transactions: transactions),
-                              hidden: hideValues)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Label("Saídas", systemImage: "arrow.up.circle.fill")
-                        .font(.caption.weight(.semibold))
-                    MoneyText(value: Calc.exits(of: account, transactions: transactions),
-                              hidden: hideValues)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                }
-                Spacer()
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(20)
-        // Altura fixa do cartão: alternar contas não empurra o
-        // restante do dashboard para cima/baixo.
-        .frame(maxWidth: .infinity, minHeight: 260, maxHeight: 260, alignment: .topLeading)
+        .padding(DS.space6)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             LinearGradient(colors: [Theme.deepGreen, Theme.graphite],
                            startPoint: .topLeading, endPoint: .bottomTrailing),
             in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
         )
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Conta \(account.name), \(account.type.rawValue), saldo \(money(Calc.balance(of: account, transactions: transactions), hidden: hideValues)), entradas \(money(Calc.entries(of: account, transactions: transactions), hidden: hideValues)), saídas \(money(Calc.exits(of: account, transactions: transactions), hidden: hideValues))")
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: DS.hairline)
+        )
+        .shadow(color: Color.black.opacity(0.16), radius: 20, y: 8)
     }
 
-    // MARK: Últimas transações
-
-    private var recentCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            CardHeader(title: "Últimas transações", icon: "clock.arrow.circlepath")
-            if recentTransactions.isEmpty {
-                Label("Sem transações. Toque em + para lançar receita ou despesa.",
-                      systemImage: "tray")
-                    .secondaryStyle()
+    private func heroTexts(wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: DS.space2) {
+            HStack(spacing: DS.space2) {
+                Image(systemName: hideValues ? "eye.slash" : "eye")
+                    .font(DS.iconFontS)
+                    .accessibilityHidden(true)
+                Text("Saldo total")
+                    .font(DS.secondary.weight(.medium))
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top),
-                                GridItem(.flexible(), spacing: 12, alignment: .top)],
-                      alignment: .leading, spacing: 12) {
-                ForEach(recentTransactions) { transaction in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: transactionIcon(transaction))
-                            .foregroundStyle(transactionColor(transaction))
-                            .frame(width: 32, height: 32)
-                            .background(transactionColor(transaction).opacity(0.14),
-                                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(transaction.desc.isEmpty ? transaction.kind.rawValue : transaction.desc)
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                            Text(transaction.category)
-                                .captionStyle()
-                                .lineLimit(1)
-                            HStack(spacing: 2) {
-                                Text(transaction.kind == .despesa ? "−" : "+")
-                                MoneyText(value: transaction.amount, hidden: hideValues)
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(transaction.kind == .despesa ? Theme.dangerText : Theme.accentText)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        }
-                        Spacer(minLength: 0)
+            .foregroundStyle(Color.white.opacity(0.78))
+            MoneyText(value: totalBalance, hidden: hideValues)
+                .font(wide ? DS.valueDisplay : DS.valueLarge)
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .frame(height: wide ? 56 : 44, alignment: .leading)
+            monthVariationChip
+        }
+    }
+
+    private var heroButtons: some View {
+        HStack(spacing: DS.space3) {
+            Button {
+                showingNewTransaction = true
+            } label: {
+                Text("Adicionar valor")
+                    .font(DS.button)
+                    .foregroundStyle(Theme.deepGreen)
+                    .padding(.horizontal, DS.space4)
+                    .frame(minHeight: DS.buttonHeight)
+                    .background(Color.white,
+                                in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                     style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                                   style: .continuous))
+            }
+            .buttonStyle(.plain)
+            Button {
+                hideValues.toggle()
+            } label: {
+                Label(hideValues ? "Mostrar saldo" : "Ocultar saldo",
+                      systemImage: hideValues ? "eye" : "eye.slash")
+                    .font(DS.button)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, DS.space4)
+                    .frame(minHeight: DS.buttonHeight)
+                    .background(Color.white.opacity(0.10),
+                                in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                     style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: DS.radiusM,
+                                              style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.28),
+                                      lineWidth: DS.hairline))
+                    .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                                   style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(hideValues ? "Mostrar saldo" : "Ocultar saldo")
+        }
+    }
+
+    /// Árvore do saldo com brilho verde atrás, como no mockup. No
+    /// modo privacidade fica neutra e borrada, sem revelar o sinal.
+    private func heroTree(size: CGFloat) -> some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(
+                    colors: [Theme.vividGreen.opacity(0.32), Color.clear],
+                    center: .center, startRadius: 0, endRadius: size * 0.55))
+                .frame(width: size * 1.1, height: size * 1.1)
+                .accessibilityHidden(true)
+            TreeView(seed: 0,
+                     health: hideValues ? 0.5 : treeHealth,
+                     animated: !reduceMotion)
+                .frame(width: size, height: size)
+                .blur(radius: hideValues ? 6 : 0)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.8),
+                           value: treeHealth)
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(hideValues
+            ? "Árvore do saldo, valores ocultos"
+            : "Árvore do saldo total \(money(totalBalance, hidden: false))")
+    }
+
+    /// Chip da variação do mês (receitas − despesas). Oculto não
+    /// mostra valor nem sinal.
+    private var monthVariationChip: some View {
+        HStack(spacing: DS.space1) {
+            if hideValues {
+                Image(systemName: "eye.slash").font(DS.iconFontS)
+                Text("Valores ocultos")
+            } else {
+                Image(systemName: netMonth >= 0
+                      ? "arrow.up.right" : "arrow.down.right")
+                    .font(DS.iconFontS)
+                Text("\(netMonth >= 0 ? "+" : "−") \(money(abs(netMonth), hidden: false)) em \(monthName)")
+                    .monospacedDigit()
+            }
+        }
+        .font(DS.chip)
+        .foregroundStyle(hideValues ? Color.white.opacity(0.78) : Theme.vividGreen)
+        .padding(.horizontal, DS.space3)
+        .frame(minHeight: 32)
+        .background(Color.white.opacity(0.10), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16),
+                                        lineWidth: DS.hairline))
+        .lineLimit(1)
+        .accessibilityLabel(hideValues
+            ? "Variação do mês oculta"
+            : "Variação de \(monthName): \(money(netMonth, hidden: false))")
+    }
+
+    // MARK: Orçamento do mês (blocos Pago × Pendente, como no mockup)
+
+    private var budgetCard: some View {
+        let paid = monthExpensesTotal
+        let pending = pendingPay
+        let total = paid + pending
+        return VStack(alignment: .leading, spacing: DS.space4) {
+            CardHeader(title: "Orçamento do mês",
+                       subtitle: displayedDate.monthYearText) {
+                Button(monthlyBudget > 0 ? "Editar meta" : "Definir meta") {
+                    showingBudgetEditor = true
+                }
+                .tertiaryButton()
+            }
+            budgetBlocks(paid: paid, pending: pending)
+            HStack(alignment: .top, spacing: DS.space4) {
+                budgetLegend(label: "Pago", value: paid,
+                             percent: total > 0 ? paid / total : 0,
+                             color: Theme.vividGreen)
+                budgetLegend(label: "Pendente", value: pending,
+                             percent: total > 0 ? pending / total : 0,
+                             color: Theme.secondaryText)
+            }
+            Spacer(minLength: 0)
+            RowDivider()
+            HStack(spacing: DS.space3) {
+                Text(monthlyBudget > 0
+                     ? "Meta de \(money(monthlyBudget, hidden: hideValues))"
+                     : "Meta não definida")
+                    .secondaryStyle()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: DS.space2)
+                if monthlyBudget > 0 && !hideValues {
+                    if total <= monthlyBudget {
+                        Label("No ritmo", systemImage: "checkmark")
+                            .font(DS.secondary.weight(.semibold))
+                            .foregroundStyle(Theme.accentText)
+                    } else {
+                        Label("Acima da meta", systemImage: "exclamationmark")
+                            .font(DS.secondary.weight(.semibold))
+                            .foregroundStyle(Theme.dangerText)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 72, maxHeight: 72, alignment: .topLeading)
-                    .accessibilityElement(children: .combine)
                 }
             }
+            .frame(minHeight: 24)
+        }
+        .padding(DS.cardPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .glassCard()
+    }
+
+    /// Blocos proporcionais Pago (verde) e Pendente (grafite), com o
+    /// rótulo dentro do bloco. Sem movimento, um bloco neutro só.
+    private func budgetBlocks(paid: Double, pending: Double) -> some View {
+        GeometryReader { geo in
+            let total = paid + pending
+            if total <= 0 {
+                Text("Sem movimento neste mês")
+                    .font(DS.secondary.weight(.medium))
+                    .foregroundStyle(Theme.secondaryText)
+                    .padding(DS.space3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity,
+                           alignment: .bottomLeading)
+                    .background(Theme.surfaceFill,
+                                in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                     style: .continuous))
+            } else {
+                let gap: CGFloat = paid > 0 && pending > 0 ? DS.space2 : 0
+                let available = geo.size.width - gap
+                let paidWidth = paid > 0
+                    ? min(max(available * paid / total, 64), available)
+                    : 0
+                HStack(spacing: gap) {
+                    if paid > 0 {
+                        budgetBlock(label: "Pago", width: paidWidth,
+                                    fill: LinearGradient(
+                                        colors: [Theme.deepGreen, Theme.vividGreen],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing),
+                                    textColor: .white)
+                    }
+                    if pending > 0 {
+                        budgetBlock(label: "Pendente",
+                                    width: available - paidWidth,
+                                    fill: LinearGradient(
+                                        colors: [Theme.graphite, Theme.graphite],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing),
+                                    textColor: Color.white.opacity(0.85))
+                    }
+                }
+                .blur(radius: hideValues ? 5 : 0)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.35),
+                           value: hideValues)
+            }
+        }
+        .frame(height: 96)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(hideValues
+            ? "Orçamento do mês com valores ocultos"
+            : "Pago \(money(paid, hidden: false)), pendente \(money(pending, hidden: false))")
+    }
+
+    private func budgetBlock(label: String, width: CGFloat,
+                             fill: LinearGradient, textColor: Color) -> some View {
+        Text(label)
+            .font(DS.secondary.weight(.semibold))
+            .foregroundStyle(textColor)
+            .lineLimit(1)
+            .padding(.leading, DS.space3)
+            .padding(.bottom, DS.space3)
+            .frame(width: width, height: 96, alignment: .bottomLeading)
+            .background(fill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                             style: .continuous))
+            .clipped()
+    }
+
+    private func budgetLegend(label: String, value: Double,
+                              percent: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: DS.space1) {
+            HStack(spacing: DS.space2) {
+                Circle().fill(color).frame(width: 10, height: 10)
+                    .accessibilityHidden(true)
+                Text(label).font(DS.secondary)
+                    .foregroundStyle(Theme.secondaryText)
+            }
+            HStack(spacing: DS.space2) {
+                MoneyText(value: value, hidden: hideValues)
+                    .font(DS.cardTitleStrong)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(hideValues ? "••%" : "\(Int((percent * 100).rounded()))%")
+                    .font(DS.secondary)
+                    .foregroundStyle(Theme.secondaryText)
+                    .monospacedDigit()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Despesas por categoria (anel 3D/plano na Visão geral)
+
+    private func donutCard(donutSize: CGFloat, legendRowHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: DS.space4) {
+            CardHeader(title: "Despesas por categoria",
+                       subtitle: displayedDate.monthYearText) {
+                DonutModeToggle(is3D: $donut3D)
+            }
+            if donutSlices.isEmpty {
+                // Estado vazio discreto: anel pequeno e fino no
+                // centro da área de conteúdo, sem dominar o card.
+                VStack(spacing: DS.space3) {
+                    ZStack {
+                        Circle()
+                            .stroke(Theme.surfaceStroke,
+                                    style: StrokeStyle(lineWidth: 12,
+                                                       lineCap: .round))
+                        Image(systemName: "chart.pie")
+                            .font(DS.iconFontL)
+                            .foregroundStyle(Theme.secondaryText)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(width: 112, height: 112)
+                    Text("Sem despesas neste mês")
+                        .secondaryStyle()
+                    Text("Lance uma despesa para ver as categorias aqui.")
+                        .captionStyle()
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityElement(children: .combine)
+            } else {
+                BudgetDonutView(
+                    slices: donutSlices,
+                    total: monthExpensesTotal,
+                    hidden: hideValues,
+                    is3D: $donut3D,
+                    donutSize: donutSize,
+                    legendMinWidth: 104,
+                    legendRowHeight: legendRowHeight,
+                    showLegendPercent: false,
+                    centerSubtitle: "em \(monthName)"
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            Spacer(minLength: 0)
+            RowDivider()
+            HStack(spacing: DS.space3) {
+                Text("Total em \(monthName)").secondaryStyle().lineLimit(1)
+                Spacer(minLength: DS.space2)
+                MoneyText(value: monthExpensesTotal, hidden: hideValues)
+                    .font(DS.cardTitleStrong)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(minHeight: 24)
+            .accessibilityElement(children: .combine)
+        }
+        .padding(DS.cardPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .glassCard()
+    }
+
+    // MARK: Contas (linhas com logo, nome, tipo e saldo)
+
+    private var accountsCard: some View {
+        VStack(alignment: .leading, spacing: DS.space4) {
+            CardHeader(title: "Contas", subtitle: "Saldos por conta") {
+                Button {
+                    navigate(.accounts)
+                } label: {
+                    HStack(spacing: DS.space1) {
+                        Text("Ver todas")
+                        Image(systemName: "chevron.down").font(DS.iconFontS)
+                    }
+                }
+                .tertiaryButton()
+                .accessibilityLabel("Ver todas as contas")
+            }
+            VStack(spacing: 0) {
+                if accounts.isEmpty {
+                    Text("Nenhuma conta cadastrada")
+                        .secondaryStyle()
+                        .frame(maxWidth: .infinity, minHeight: 52,
+                               alignment: .leading)
+                }
+                ForEach(0..<3, id: \.self) { index in
+                    if index < accounts.count {
+                        accountRow(accounts[index])
+                    } else if !accounts.isEmpty {
+                        Color.clear.frame(height: 48)
+                            .accessibilityHidden(true)
+                    }
+                }
+                // Linha "+N contas" sempre reservada (mesma altura
+                // com ou sem contas extras: rodapé não pula).
+                Text(accounts.count > 3
+                     ? "+ \(accounts.count - 3) \(accounts.count - 3 == 1 ? "conta" : "contas")"
+                     : " ")
+                    .captionStyle()
+                    .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
+                    .accessibilityHidden(accounts.count <= 3)
+            }
+            Spacer(minLength: 0)
+            RowDivider()
+            HStack(spacing: DS.space3) {
+                Text("Saldo em contas").secondaryStyle().lineLimit(1)
+                Spacer(minLength: DS.space2)
+                MoneyText(value: totalBalance, hidden: hideValues)
+                    .font(DS.cardTitleStrong)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(minHeight: 24)
+            .accessibilityElement(children: .combine)
+        }
+        .padding(DS.cardPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .glassCard()
+    }
+
+    private func accountRow(_ account: Account) -> some View {
+        HStack(spacing: DS.space3) {
+            InstitutionBadge(account: account, size: 44)
+            VStack(alignment: .leading, spacing: DS.space1) {
+                Text(account.name)
+                    .itemTitleStyle()
+                    .lineLimit(1)
+                Text("\(account.type.rawValue)\(account.isMain ? " · principal" : "")")
+                    .captionStyle()
+                    .lineLimit(1)
+            }
+            Spacer(minLength: DS.space2)
+            MoneyText(value: Calc.balance(of: account, transactions: transactions),
+                      hidden: hideValues)
+                .font(DS.itemTitle)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(height: 52)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Contas a pagar (próximos vencimentos, check paga)
+
+    private var billsCard: some View {
+        VStack(alignment: .leading, spacing: DS.space4) {
+            CardHeader(title: "Contas a pagar",
+                       subtitle: "Próximos vencimentos") {
+                if unpaidBills.isEmpty {
+                    StatusChip(text: "Em dia", icon: "checkmark")
+                } else {
+                    StatusChip(text: unpaidBills.count == 1
+                               ? "1 pendente" : "\(unpaidBills.count) pendentes")
+                }
+            }
+            VStack(spacing: 0) {
+                if unpaidBills.isEmpty {
+                    Text(bills.isEmpty
+                         ? "Nenhuma conta fixa cadastrada"
+                         : "Tudo pago neste mês")
+                        .secondaryStyle()
+                        .frame(maxWidth: .infinity, minHeight: 52,
+                               alignment: .leading)
+                }
+                ForEach(0..<3, id: \.self) { index in
+                    if index < unpaidBills.count {
+                        billRow(unpaidBills[index])
+                        if index < min(unpaidBills.count, 3) - 1 {
+                            RowDivider()
+                        }
+                    } else if !unpaidBills.isEmpty {
+                        Color.clear.frame(height: 48)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .frame(height: 146, alignment: .top)
+            Spacer(minLength: 0)
+            RowDivider()
+            HStack(alignment: .top, spacing: DS.space4) {
+                footerMetric(label: "Falta pagar", value: pendingPay,
+                             color: Theme.dangerText)
+                footerMetric(label: "Saldo após pendências",
+                             value: totalBalance - pendingPay,
+                             color: Color.primary)
+            }
+            Button {
+                navigate(.fixed)
+            } label: {
+                HStack(spacing: DS.space1) {
+                    Text("Ver todas as contas a pagar")
+                    Image(systemName: "chevron.right").font(DS.iconFontS)
+                }
+                .font(DS.secondary.weight(.semibold))
+                .foregroundStyle(Theme.accentText)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Ver todas as contas a pagar")
+        }
+        .padding(DS.cardPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .glassCard()
+    }
+
+    private func billRow(_ bill: FixedBill) -> some View {
+        HStack(spacing: DS.space3) {
+            Image(systemName: Theme.categoryIcon(bill.category))
+                .font(DS.iconFont)
+                .foregroundStyle(Theme.categoryColor(bill.category))
+                .frame(width: DS.iconTileSize, height: DS.iconTileSize)
+                .background(Theme.categoryColor(bill.category).opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                 style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DS.space1) {
+                Text(bill.name).itemTitleStyle().lineLimit(1)
+                Text("Vence dia \(bill.dueDay) de \(monthName)")
+                    .captionStyle().lineLimit(1)
+            }
+            Spacer(minLength: DS.space2)
+            MoneyText(value: bill.amount, hidden: hideValues)
+                .font(DS.itemTitle)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Button {
+                payBill(bill)
+            } label: {
+                Image(systemName: "checkmark.circle")
+                    .font(DS.iconFontL)
+                    .foregroundStyle(Theme.accentText)
+                    .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Marcar \(bill.name) como paga")
+        }
+        .frame(height: 48)
+    }
+
+    /// Mesmo pagamento da tela Fixas: registra o pagamento do mês e
+    /// o lançamento de despesa vinculado (desfazer fica em Fixas).
+    private func payBill(_ bill: FixedBill) {
+        let payment = FixedPayment(billID: bill.id, year: year, month: month)
+        context.insert(payment)
+        context.insert(FinanceTransaction(
+            kind: .despesa, desc: bill.name, amount: bill.amount,
+            category: bill.category, accountID: bill.accountID,
+            sourceID: payment.id))
+    }
+
+    private func footerMetric(label: String, value: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: DS.space1) {
+            Text(label)
+                .font(DS.caption.weight(.semibold))
+                .textCase(.uppercase)
+                .foregroundStyle(Theme.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            MoneyText(value: value, hidden: hideValues)
+                .font(DS.cardTitleStrong)
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Transações recentes
+
+    private var recentCard: some View {
+        VStack(alignment: .leading, spacing: DS.space4) {
+            CardHeader(title: "Transações recentes", subtitle: "Últimos lançamentos") {
+                Button {
+                    navigate(.expenses)
+                } label: {
+                    HStack(spacing: DS.space1) {
+                        Text("Ver extrato")
+                        Image(systemName: "chevron.down").font(DS.iconFontS)
+                    }
+                }
+                .tertiaryButton()
+                .accessibilityLabel("Ver extrato de despesas")
+            }
+            VStack(spacing: DS.space3) {
+                if recentTransactions.isEmpty {
+                    Text("Sem transações. Toque em Nova transação para lançar.")
+                        .secondaryStyle()
+                        .frame(maxWidth: .infinity, minHeight: 52,
+                               alignment: .leading)
+                }
+                ForEach(recentTransactions) { transaction in
+                    recentRow(transaction)
+                }
+            }
+            .frame(height: 260, alignment: .top)
             Spacer(minLength: 0)
         }
         .padding(DS.cardPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .glassCard()
+    }
+
+    private func recentRow(_ transaction: FinanceTransaction) -> some View {
+        HStack(spacing: DS.space3) {
+            Image(systemName: transactionIcon(transaction))
+                .font(DS.iconFont)
+                .foregroundStyle(transactionColor(transaction))
+                .frame(width: DS.iconTileSize, height: DS.iconTileSize)
+                .background(transactionColor(transaction).opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                 style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DS.space1) {
+                Text(transaction.desc.isEmpty
+                     ? transaction.kind.rawValue : transaction.desc)
+                    .itemTitleStyle()
+                    .lineLimit(1)
+                Text("\(transactionDayText(transaction.date)) · \(transaction.date.formatted(.dateTime.hour().minute().locale(Locale(identifier: "pt_BR"))))")
+                    .captionStyle()
+                    .lineLimit(1)
+            }
+            Spacer(minLength: DS.space2)
+            Text(signedAmountText(transaction))
+                .font(DS.itemTitle)
+                .monospacedDigit()
+                .foregroundStyle(transaction.kind == .receita
+                                 ? Theme.accentText : Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Image(systemName: "pencil")
+                .font(DS.iconFontS)
+                .foregroundStyle(Theme.secondaryText)
+                .accessibilityHidden(true)
+        }
+        .frame(height: 56)
+        .contentShape(Rectangle())
+        .onTapGesture { editingTransaction = transaction }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Toque para editar ou excluir")
+    }
+
+    private func transactionDayText(_ date: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return "Hoje" }
+        if cal.isDateInYesterday(date) { return "Ontem" }
+        return date.shortText
+    }
+
+    /// Valor com sinal; oculto não mostra sinal nem valor.
+    private func signedAmountText(_ transaction: FinanceTransaction) -> String {
+        if hideValues { return money(transaction.amount, hidden: true) }
+        switch transaction.kind {
+        case .receita: return "+ \(money(transaction.amount, hidden: false))"
+        case .despesa: return "− \(money(transaction.amount, hidden: false))"
+        case .transferencia: return money(transaction.amount, hidden: false)
+        }
     }
 
     private func transactionIcon(_ transaction: FinanceTransaction) -> String {
@@ -847,44 +984,11 @@ struct OverviewView: View {
     private func transactionColor(_ transaction: FinanceTransaction) -> Color {
         switch transaction.kind {
         case .receita: return Theme.accentText
-        case .transferencia: return Theme.graphite
+        case .transferencia: return Theme.secondaryText
         case .despesa: return Theme.categoryColor(transaction.category)
         }
     }
-
-    // MARK: Pendências (mantido)
-
-    private var pendingsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            CardHeader(title: "Pendências", icon: "calendar.badge.clock") {
-                MonthSelector(monthOffset: $monthOffset, text: displayedDate.monthYearText)
-            }
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Falta pagar", systemImage: "arrow.up.circle.fill")
-                        .foregroundStyle(Theme.dangerText).font(.subheadline.weight(.medium))
-                    MoneyText(value: pendingPay, hidden: hideValues)
-                        .valueStyle()
-                }
-                Spacer()
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Recebido no mês", systemImage: "arrow.down.circle.fill")
-                        .foregroundStyle(Theme.accentText).font(.subheadline.weight(.medium))
-                    MoneyText(value: pendingReceive, hidden: hideValues)
-                        .valueStyle()
-                }
-                Spacer()
-            }
-            Text("Inclui contas fixas, fatura e parcelas.")
-                .captionStyle()
-            Spacer(minLength: 0)
-        }
-        .padding(DS.cardPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassCard()
-    }
 }
-
 // MARK: - Valor monetário com privacidade (blur) e contagem animada
 
 /// Mostra o valor em R$; no modo privacidade aplica blur (em vez de
@@ -1332,18 +1436,18 @@ struct MonthCalendarView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: DS.space3) {
             CardHeader(title: "Calendário", icon: "calendar")
             HStack {
                 ForEach(Array(["D", "S", "T", "Q", "Q", "S", "S"].enumerated()), id: \.offset) { _, letter in
                     Text(letter)
-                        .font(.caption.weight(.semibold))
+                        .font(DS.chip)
                         .foregroundStyle(Theme.secondaryText)
                         .frame(maxWidth: .infinity)
                 }
             }
             let cells = Array(repeating: 0, count: firstWeekdayOffset) + Array(1...daysInMonth)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: DS.space2) {
                 ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
                     if day == 0 {
                         Color.clear.frame(height: 40)
@@ -1354,20 +1458,20 @@ struct MonthCalendarView: View {
             }
             if let selectedDay {
                 let items = commitments(on: selectedDay)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Dia \(selectedDay)").font(.subheadline.weight(.semibold))
+                VStack(alignment: .leading, spacing: DS.space2) {
+                    Text("Dia \(selectedDay)").font(DS.itemTitle)
                     if items.isEmpty {
                         Text("Nenhum compromisso neste dia.")
                             .secondaryStyle()
                     } else {
                         ForEach(items, id: \.self) { item in
                             Label(item, systemImage: "circle.fill")
-                                .font(.subheadline)
+                                .font(DS.secondary)
                                 .labelStyle(.titleAndIcon)
                         }
                     }
                 }
-                .padding(.top, 4)
+                .padding(.top, DS.space1)
             }
         }
         .appCard()
@@ -1381,9 +1485,9 @@ struct MonthCalendarView: View {
         return Button {
             selectedDay = day
         } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: DS.space1) {
                 Text("\(day)")
-                    .font(.subheadline.weight(isToday || isSelected ? .bold : .regular))
+                    .font(DS.secondary.weight(isToday || isSelected ? .bold : .regular))
                 Circle()
                     .fill(hasCommitment ? Theme.vividGreen : Color.clear)
                     .frame(width: 6, height: 6)
@@ -1392,7 +1496,7 @@ struct MonthCalendarView: View {
             .background(
                 isSelected ? Theme.accentText.opacity(0.25) :
                 isToday ? Theme.accentText.opacity(0.14) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: RoundedRectangle(cornerRadius: DS.radiusS, style: .continuous)
             )
         }
         .buttonStyle(.plain)

@@ -1,7 +1,9 @@
 import SwiftUI
 import SwiftData
 
-/// Cartões de crédito: vários cartões em cards no padrão de Contas.
+/// Cartões de crédito: cada cartão é um card visual no gradiente
+/// profundo → grafite, com fatura dominante e barra fina de uso do
+/// limite. Compras parceladas agrupadas num card só, hairlines inset.
 /// Sem cartão, a tela fica vazia, só com o botão de adicionar.
 struct CardView: View {
     @AppStorage("hideValues") private var hideValues = false
@@ -21,9 +23,9 @@ struct CardView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: DS.space4) {
                 if cards.isEmpty && purchases.isEmpty {
-                    ScreenHeader(title: "Cartões", subtitle: "Faturas e limites")
+                    ScreenHeader(title: "Cartões")
                     EmptyStateView(icon: "creditcard",
                                    title: "Nenhum cartão ainda",
                                    message: "Banco, limite e vencimento. Fechamento é opcional.")
@@ -43,9 +45,9 @@ struct CardView: View {
                     }
 
                     if !cards.isEmpty {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300),
-                                                     spacing: DS.cardSpacing)],
-                                  spacing: DS.cardSpacing) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320),
+                                                     spacing: DS.space4)],
+                                  spacing: DS.space4) {
                             ForEach(cards) { card in
                                 cardCard(card)
                             }
@@ -66,13 +68,25 @@ struct CardView: View {
                                        title: "Nenhuma compra parcelada",
                                        message: "Parcelas mês a mês, por cartão.")
                     } else {
-                        ForEach(purchases) { purchase in
-                            purchaseRow(purchase)
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(purchases.enumerated()),
+                                    id: \.element.id) { index, purchase in
+                                purchaseRow(purchase)
+                                if index < purchases.count - 1 {
+                                    Rectangle()
+                                        .fill(Theme.surfaceStroke)
+                                        .frame(height: DS.hairline)
+                                        .padding(.leading, DS.iconTileSize + DS.space3)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .appCard()
                     }
                 }
             }
-            .padding(DS.screenPadding)
+            .padding(DS.space4)
             .frame(maxWidth: 1120)
             .frame(maxWidth: .infinity)
         }
@@ -131,74 +145,88 @@ struct CardView: View {
         return "As \(linked) compras deste cartão serão excluídas também."
     }
 
-    // MARK: - Card no padrão de Contas
+    // MARK: - Card visual do cartão
 
+    /// Visual de cartão: gradiente profundo → grafite nos dois temas,
+    /// texto branco, acento verde fino na barra de uso do limite.
+    /// Altura igual por linha da grade (Spacer empurra o rodapé).
     private func cardCard(_ card: CardConfig) -> some View {
         let own = purchases(of: card)
         let invoice = Calc.currentInvoice(purchases: own)
         let committed = Calc.cardCommitted(purchases: own)
         let available = card.limit - committed // pode ficar negativo
         let usage = card.limit > 0 ? min(committed / card.limit, 1) : 0
+        let usagePercent = card.limit > 0
+            ? Int((committed / card.limit * 100).rounded()) : 0
+        let muted = Color.white.opacity(0.72)
 
-        return VStack(alignment: .leading, spacing: DS.spaceM) {
-            HStack(alignment: .center, spacing: DS.spaceM) {
+        return VStack(alignment: .leading, spacing: DS.space4) {
+            Capsule()
+                .fill(Theme.vividGreen)
+                .frame(width: DS.space8, height: DS.space1)
+                .accessibilityHidden(true)
+
+            HStack(alignment: .center, spacing: DS.space3) {
                 InstitutionBadge(name: card.name, type: .corrente, size: 48)
-                VStack(alignment: .leading, spacing: DS.spaceXS) {
+                VStack(alignment: .leading, spacing: DS.space1) {
                     Text(card.name)
-                        .cardTitleStyle()
+                        .font(DS.cardTitleStrong)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
-                    // Linha fixa: formato sempre presente, altura
-                    // reservada — bandeira/dígitos não movem o card.
-                    HStack(spacing: 6) {
-                        // Ponto na cor da bandeira; espaço reservado
-                        // mesmo sem bandeira, sem mover o card.
+                    HStack(spacing: DS.space2) {
                         Circle()
                             .fill(card.brand.map { AnyShapeStyle($0.selectedGradient) }
                                   ?? AnyShapeStyle(Color.clear))
-                            .frame(width: 8, height: 8)
+                            .frame(width: DS.space2, height: DS.space2)
                             .accessibilityHidden(true)
                         Text(cardDetail(card))
-                            .captionStyle()
+                            .font(DS.caption)
+                            .foregroundStyle(muted)
                             .lineLimit(1)
                     }
-                    .frame(height: 18, alignment: .leading)
                 }
-                Spacer(minLength: DS.spaceS)
+                Spacer(minLength: DS.space2)
                 HStack(spacing: 0) {
                     Button { editing = card } label: {
                         Image(systemName: "pencil")
                             .iconActionStyle()
-                            .foregroundStyle(Theme.secondaryText)
+                            .foregroundStyle(Color.white.opacity(0.85))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Editar cartão \(card.name)")
                     Button { deleting = card } label: {
                         Image(systemName: "trash")
                             .iconActionStyle()
-                            .foregroundStyle(Theme.dangerText)
+                            .foregroundStyle(Color.white.opacity(0.85))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Excluir cartão \(card.name)")
                 }
             }
 
-            HStack(alignment: .top, spacing: DS.spaceL) {
-                VStack(alignment: .leading, spacing: DS.spaceXS) {
-                    Text("Fatura atual").captionStyle()
+            HStack(alignment: .bottom, spacing: DS.space4) {
+                VStack(alignment: .leading, spacing: DS.space1) {
+                    Text("FATURA")
+                        .font(DS.chip)
+                        .tracking(0.8)
+                        .foregroundStyle(muted)
                     Text(money(invoice, hidden: hideValues))
                         .valueStyle(large: true)
+                        .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
-                Spacer(minLength: DS.spaceS)
-                VStack(alignment: .trailing, spacing: DS.spaceXS) {
-                    Text("Limite disponível").captionStyle()
+                Spacer(minLength: DS.space2)
+                VStack(alignment: .trailing, spacing: DS.space1) {
+                    Text("Disponível")
+                        .font(DS.caption)
+                        .foregroundStyle(muted)
                     Text(money(available, hidden: hideValues))
                         .font(DS.value)
-                        .fontWeight(available < 0 ? .bold : .semibold)
                         .monospacedDigit()
                         .foregroundStyle(available < 0 && !hideValues
-                                         ? Theme.dangerText : Color.primary)
+                                         ? Color(red: 1.0, green: 0.62, blue: 0.58)
+                                         : Color.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .accessibilityLabel(available < 0
@@ -207,41 +235,72 @@ struct CardView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                ProgressView(value: usage)
-                    .tint(available < 0 ? Theme.dangerText : Theme.accentText)
-                HStack {
-                    Text("Uso do limite")
-                    Spacer()
-                    Text("Limite: \(money(card.limit, hidden: hideValues))")
+            VStack(alignment: .leading, spacing: DS.space2) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.18))
+                        Capsule()
+                            .fill(available < 0
+                                  ? Color(red: 1.0, green: 0.62, blue: 0.58)
+                                  : Theme.vividGreen)
+                            .frame(width: geo.size.width * usage)
+                    }
+                }
+                .frame(height: DS.space1)
+                .accessibilityHidden(true)
+                HStack(spacing: DS.space2) {
+                    Text("Uso \(usagePercent)%")
+                    Spacer(minLength: DS.space2)
+                    Text("Limite \(money(card.limit, hidden: hideValues))")
                 }
                 .font(DS.caption)
-                .foregroundStyle(Theme.secondaryText)
+                .foregroundStyle(muted)
                 .lineLimit(1)
             }
 
-            HStack(spacing: DS.spaceM) {
+            Spacer(minLength: 0)
+
+            Rectangle()
+                .fill(Color.white.opacity(0.14))
+                .frame(height: DS.hairline)
+                .accessibilityHidden(true)
+
+            HStack(spacing: DS.space4) {
                 Label("Vence dia \(card.dueDay)", systemImage: "calendar.badge.clock")
                 if card.hasClosingDay {
                     Label("Fecha dia \(card.closingDay)", systemImage: "lock.fill")
-                } else {
-                    Label("Fechamento não informado", systemImage: "lock.open")
                 }
-                Spacer(minLength: DS.spaceS)
+                Spacer(minLength: DS.space2)
                 Button { paying = card } label: {
                     Label("Pagar fatura", systemImage: "checkmark.circle")
+                        .font(DS.button)
+                        .foregroundStyle(Theme.deepGreen)
+                        .padding(.horizontal, DS.space4)
+                        .frame(minHeight: DS.buttonHeight)
+                        .background(Color.white,
+                                    in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                         style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                                       style: .continuous))
                 }
-                .secondaryButton()
+                .buttonStyle(.plain)
                 .disabled(invoice <= 0)
+                .opacity(invoice <= 0 ? DS.disabledOpacity : 1)
                 .accessibilityLabel("Pagar fatura do cartão \(card.name)")
             }
-            .font(DS.secondary)
-            .foregroundStyle(Theme.secondaryText)
+            .font(DS.caption)
+            .foregroundStyle(muted)
             .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 272)
-        .appCard()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(DS.space6)
+        .background(Theme.mainGradient,
+                    in: RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: DS.hairline)
+        )
+        .elevation(.floating)
         .accessibilityElement(children: .contain)
     }
 
@@ -256,54 +315,68 @@ struct CardView: View {
     private func purchaseRow(_ purchase: CardPurchase) -> some View {
         let cardName = cards.first(where: { $0.id == purchase.cardID })?.name
             ?? (purchase.cardID == nil ? cards.first?.name : nil)
-        return HStack(spacing: 12) {
-            Image(systemName: "bag.fill")
+        let detail = purchase.isFinished
+            ? "Quitado · \(purchase.installments)x de \(money(purchase.installmentValue, hidden: hideValues))"
+            : "Parcela \(purchase.paidInstallments + 1) de \(purchase.installments) · \(money(purchase.installmentValue, hidden: hideValues))/mês"
+        return HStack(alignment: .center, spacing: DS.space3) {
+            Image(systemName: purchase.isFinished ? "checkmark.circle.fill" : "bag.fill")
+                .font(DS.iconFont)
                 .foregroundStyle(Theme.accentText)
-                .frame(width: 40, height: 40)
-                .background(Theme.accentText.opacity(0.16),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(purchase.desc).itemTitleStyle().lineLimit(1)
-                Text(purchase.isFinished
-                     ? "Quitado · \(purchase.installments)x de \(money(purchase.installmentValue, hidden: hideValues))"
-                     : "Parcela \(purchase.paidInstallments + 1) de \(purchase.installments) · \(money(purchase.installmentValue, hidden: hideValues))/mês")
+                .frame(width: DS.iconTileSize, height: DS.iconTileSize)
+                .background(Theme.accentText.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DS.space1) {
+                Text(purchase.desc)
+                    .itemTitleStyle()
+                    .foregroundStyle(purchase.isFinished
+                                     ? Theme.secondaryText : Color.primary)
+                    .lineLimit(1)
+                Text(cardName.map { "\(detail) · \($0)" } ?? detail)
                     .captionStyle()
                     .lineLimit(1)
-                Group {
-                    if let cardName {
-                        StatusChip(text: cardName, icon: "creditcard.fill")
-                    } else {
-                        Color.clear
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.surfaceFill)
+                        Capsule().fill(Theme.accentText)
+                            .frame(width: geo.size.width
+                                   * min(Double(purchase.paidInstallments)
+                                         / Double(max(purchase.installments, 1)), 1))
                     }
                 }
-                .frame(height: 24, alignment: .leading)
-                ProgressView(value: Double(purchase.paidInstallments),
-                             total: Double(max(purchase.installments, 1)))
-                    .tint(Theme.accentText)
+                .frame(height: DS.space1)
+                .padding(.top, DS.space1)
+                .accessibilityHidden(true)
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
+            Spacer(minLength: DS.space2)
+            VStack(alignment: .trailing, spacing: 0) {
                 Text(money(purchase.totalAmount, hidden: hideValues))
-                    .font(DS.secondary.weight(.semibold))
+                    .itemTitleStyle()
                     .monospacedDigit()
+                    .foregroundStyle(purchase.isFinished
+                                     ? Theme.secondaryText : Color.primary)
                     .lineLimit(1)
+                    .padding(.top, DS.space2)
                 Text(purchase.purchaseDate.shortText)
                     .captionStyle()
+                HStack(spacing: 0) {
+                    Button { editingPurchase = purchase } label: {
+                        Image(systemName: "pencil").iconActionStyle()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityLabel("Editar compra \(purchase.desc)")
+                    Button { context.delete(purchase) } label: {
+                        Image(systemName: "trash").iconActionStyle()
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.dangerText)
+                    .accessibilityLabel("Excluir compra \(purchase.desc)")
+                }
             }
-            Button { editingPurchase = purchase } label: {
-                Image(systemName: "pencil").iconActionStyle()
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.secondaryText)
-            .accessibilityLabel("Editar compra \(purchase.desc)")
-            Button { context.delete(purchase) } label: {
-                Image(systemName: "trash").iconActionStyle()
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.dangerText)
-            .accessibilityLabel("Excluir compra \(purchase.desc)")
         }
-        .appCard()
+        .padding(.vertical, DS.space2)
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -355,10 +428,10 @@ struct CardFormView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.spaceL) {
+        VStack(alignment: .leading, spacing: DS.space6) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: DS.spaceL) {
+                VStack(alignment: .leading, spacing: DS.space6) {
                     nameField
                     formatSelector
                     brandSelector
@@ -373,14 +446,14 @@ struct CardFormView: View {
             .scrollBounceBehavior(.basedOnSize)
             footerButtons
         }
-        .padding(DS.spaceL)
+        .padding(DS.space6)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .appBackground()
         #if os(iOS)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
+        .presentationCornerRadius(DS.space6)
         #endif
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 720)
@@ -393,31 +466,31 @@ struct CardFormView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: DS.spaceM) {
+        HStack(alignment: .center, spacing: DS.space4) {
             InstitutionBadge(name: trimmedName, type: .corrente, size: 52)
-            VStack(alignment: .leading, spacing: DS.spaceXS) {
+            VStack(alignment: .leading, spacing: DS.space1) {
                 Text(card == nil ? "Adicionar cartão" : "Editar cartão")
                     .screenTitleStyle()
-                Text(trimmedName.isEmpty ? "Dados do cartão." : trimmedName)
+                Text(trimmedName.isEmpty ? format.rawValue : "\(format.rawValue) · \(trimmedName)")
                     .secondaryStyle()
                     .lineLimit(1)
             }
-            Spacer(minLength: DS.spaceS)
+            Spacer(minLength: DS.space2)
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
                     .iconActionStyle()
-                    .background(fieldBackground, in: Circle())
+                    .background(Theme.surfaceFill, in: Circle())
             }
             .buttonStyle(.plain)
+            .foregroundStyle(Theme.secondaryText)
             .accessibilityLabel("Cancelar")
         }
     }
 
     private var nameField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Nome do banco")
-            HStack(spacing: DS.spaceM) {
-                InstitutionBadge(name: trimmedName, type: .corrente, size: 40)
+            HStack(spacing: DS.space3) {
                 TextField("Ex.: Itaú, Inter, Nubank", text: $name)
                     .font(DS.body)
                     .textFieldStyle(.plain)
@@ -437,19 +510,19 @@ struct CardFormView: View {
                     .accessibilityLabel("Limpar nome")
                 }
             }
-            .padding(.leading, DS.spaceM)
-            .frame(minHeight: 60)
-            .background(fieldBackground,
-                        in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .padding(.leading, DS.space4)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
             .overlay(fieldBorder(isFocused: focusedField == .name))
         }
     }
 
     private var formatSelector: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Formato")
-            HStack(spacing: DS.spaceS) {
+            HStack(spacing: DS.space2) {
                 ForEach(CardFormat.allCases) { option in
                     formatCard(option)
                 }
@@ -462,28 +535,28 @@ struct CardFormView: View {
         return Button {
             withAnimation(.easeInOut(duration: 0.18)) { format = option }
         } label: {
-            HStack(spacing: DS.spaceS) {
+            HStack(spacing: DS.space2) {
                 Image(systemName: option.icon)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(DS.iconFontL)
                 Text(option.rawValue).font(DS.button)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(DS.iconFont)
                     .opacity(selected ? 1 : 0.35)
             }
             .foregroundStyle(selected ? Color.white : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 56)
             .background {
-                RoundedRectangle(cornerRadius: DS.buttonRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .fill(selected
                           ? AnyShapeStyle(Theme.mainGradient)
-                          : AnyShapeStyle(fieldBackground))
+                          : AnyShapeStyle(Theme.surfaceFill))
             }
             .overlay(
-                RoundedRectangle(cornerRadius: DS.buttonRadius, style: .continuous)
-                    .strokeBorder(selected ? Color.clear : fieldStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+                    .strokeBorder(selected ? Color.clear : Theme.surfaceStroke, lineWidth: DS.hairline)
             )
-            .contentShape(RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
                                            style: .continuous))
         }
         .buttonStyle(.plain)
@@ -492,10 +565,10 @@ struct CardFormView: View {
     }
 
     private var brandSelector: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Bandeira (opcional)")
             // Uma linha só: botões compactos de largura igual.
-            HStack(spacing: 6) {
+            HStack(spacing: DS.space2) {
                 ForEach(CardBrand.allCases) { option in
                     brandChip(option)
                 }
@@ -517,18 +590,18 @@ struct CardFormView: View {
                 .foregroundStyle(selected ? Color.white : Color.primary)
                 .shadow(color: selected ? Color.black.opacity(0.25) : .clear,
                         radius: 1, y: 0.5)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, DS.space1)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: DS.buttonHeight)
                 .background {
                     Capsule()
                         .fill(selected
                               ? AnyShapeStyle(option.selectedGradient)
-                              : AnyShapeStyle(fieldBackground))
+                              : AnyShapeStyle(Theme.surfaceFill))
                 }
                 .overlay(
-                    Capsule().strokeBorder(selected ? Color.clear : fieldStroke,
-                                           lineWidth: 1)
+                    Capsule().strokeBorder(selected ? Color.clear : Theme.surfaceStroke,
+                                           lineWidth: DS.hairline)
                 )
                 .contentShape(Capsule())
         }
@@ -538,9 +611,9 @@ struct CardFormView: View {
     }
 
     private var digitsField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("4 últimos dígitos (opcional)")
-            HStack(spacing: DS.spaceS) {
+            HStack(spacing: DS.space2) {
                 Text("••••")
                     .font(DS.value)
                     .foregroundStyle(Theme.secondaryText)
@@ -561,26 +634,24 @@ struct CardFormView: View {
                         if filtered != newValue { lastDigits = filtered }
                     }
             }
-            .padding(.horizontal, DS.spaceM)
-            .frame(minHeight: 60)
-            .background(fieldBackground,
-                        in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .padding(.horizontal, DS.space4)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
             .overlay(fieldBorder(isFocused: focusedField == .digits))
-            // Altura reservada: aviso/erro não move o restante.
-            Text(digitsValid
-                 ? "Só os 4 últimos. Nunca o número completo."
-                 : "Informe os 4 dígitos ou deixe vazio.")
+            // Altura reservada: o erro não move o restante do formulário.
+            Text(digitsValid ? " " : "Informe os 4 dígitos ou deixe vazio.")
                 .font(DS.caption)
-                .foregroundStyle(digitsValid ? Theme.secondaryText : Theme.dangerText)
-                .frame(height: 16, alignment: .leading)
+                .foregroundStyle(Theme.dangerText)
+                .frame(height: DS.space4, alignment: .leading)
         }
     }
 
     private var limitField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Limite")
-            HStack(spacing: DS.spaceS) {
+            HStack(spacing: DS.space2) {
                 Text("R$")
                     .font(DS.value)
                     .foregroundStyle(Theme.secondaryText)
@@ -596,17 +667,17 @@ struct CardFormView: View {
                     .keyboardType(.decimalPad)
                     #endif
             }
-            .padding(.horizontal, DS.spaceM)
-            .frame(minHeight: 60)
-            .background(fieldBackground,
-                        in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .padding(.horizontal, DS.space4)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
             .overlay(fieldBorder(isFocused: focusedField == .limit))
-            if parsedLimit == nil {
-                Text("Valor inválido. Use vírgula nos centavos.")
-                    .font(DS.caption)
-                    .foregroundStyle(Theme.dangerText)
-            }
+            Text(parsedLimit == nil
+                 ? "Valor inválido. Use vírgula nos centavos." : " ")
+                .font(DS.caption)
+                .foregroundStyle(Theme.dangerText)
+                .frame(height: DS.space4, alignment: .leading)
         }
     }
 
@@ -616,18 +687,18 @@ struct CardFormView: View {
     }
 
     private var closingField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
-            HStack(spacing: DS.spaceM) {
+        VStack(alignment: .leading, spacing: DS.space2) {
+            HStack(spacing: DS.space4) {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: DS.iconSize, weight: .semibold))
+                    .font(DS.iconFont)
                     .foregroundStyle(Theme.accentText)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DS.space1) {
                     Text("Fechamento da fatura").itemTitleStyle()
-                    Text("Opcional. Sem o dia, nada é estimado.")
+                    Text("Opcional.")
                         .captionStyle()
                 }
-                Spacer(minLength: DS.spaceS)
+                Spacer(minLength: DS.space2)
                 Toggle("Sei o dia de fechamento", isOn: $hasClosingDay)
                     .labelsHidden()
                     .tint(Theme.accentText)
@@ -641,9 +712,8 @@ struct CardFormView: View {
                     dayRow(label: "Dia de fechamento", icon: "calendar",
                            day: $closingDay, isValid: $closingDayValid)
                 } else {
-                    Text("Fechamento não informado.")
-                        .captionStyle()
-                        .frame(height: DayField.height, alignment: .topLeading)
+                    Color.clear
+                        .frame(height: DayField.height)
                 }
             }
             .frame(height: DayField.height)
@@ -651,41 +721,33 @@ struct CardFormView: View {
     }
 
     private var footerButtons: some View {
-        HStack(spacing: DS.spaceM) {
-            Button("Cancelar") { dismiss() }
-                .secondaryButton()
+        VStack(spacing: DS.space2) {
             Button { save() } label: {
                 Text(card == nil ? "Adicionar cartão" : "Salvar alterações")
                     .frame(maxWidth: .infinity)
             }
             .primaryButton()
             .disabled(!canSave)
+            Button("Cancelar") { dismiss() }
+                .tertiaryButton()
+                .frame(maxWidth: .infinity)
         }
     }
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .font(DS.button)
+        Text(text.uppercased())
+            .font(DS.chip)
+            .tracking(0.8)
             .foregroundStyle(Theme.secondaryText)
             .accessibilityHidden(true)
     }
 
-    private var fieldBackground: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.08)
-            : Color.black.opacity(0.05)
-    }
 
-    private var fieldStroke: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.16)
-            : Color.black.opacity(0.10)
-    }
 
     private func fieldBorder(isFocused: Bool) -> some View {
-        RoundedRectangle(cornerRadius: DS.buttonRadius, style: .continuous)
-            .strokeBorder(isFocused ? Theme.accentText : fieldStroke,
-                          lineWidth: isFocused ? 2 : 1)
+        RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+            .strokeBorder(isFocused ? Theme.accentText : Theme.surfaceStroke,
+                          lineWidth: isFocused ? DS.focusRing : DS.hairline)
     }
 
     private func loadValues() {
@@ -773,10 +835,10 @@ struct CardPurchaseFormView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.spaceL) {
+        VStack(alignment: .leading, spacing: DS.space6) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: DS.spaceL) {
+                VStack(alignment: .leading, spacing: DS.space6) {
                     descField
                     cardSelector
                     amountField
@@ -789,14 +851,14 @@ struct CardPurchaseFormView: View {
             .scrollBounceBehavior(.basedOnSize)
             footerButtons
         }
-        .padding(DS.spaceL)
+        .padding(DS.space6)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .appBackground()
         #if os(iOS)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
+        .presentationCornerRadius(DS.space6)
         #endif
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 680)
@@ -809,26 +871,30 @@ struct CardPurchaseFormView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: DS.spaceM) {
-            VStack(alignment: .leading, spacing: DS.spaceXS) {
+        HStack(alignment: .center, spacing: DS.space4) {
+            VStack(alignment: .leading, spacing: DS.space1) {
                 Text(purchase == nil ? "Adicionar compra" : "Editar compra")
                     .screenTitleStyle()
+                Text(selectedCard.map { "Cartão \($0.name)" } ?? "Compra parcelada")
+                    .secondaryStyle()
+                    .lineLimit(1)
             }
-            Spacer(minLength: DS.spaceS)
+            Spacer(minLength: DS.space2)
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
                     .iconActionStyle()
-                    .background(fieldBackground, in: Circle())
+                    .background(Theme.surfaceFill, in: Circle())
             }
             .buttonStyle(.plain)
+            .foregroundStyle(Theme.secondaryText)
             .accessibilityLabel("Cancelar")
         }
     }
 
     private var descField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Descrição")
-            HStack(spacing: DS.spaceM) {
+            HStack(spacing: DS.space4) {
                 Image(systemName: "bag.fill")
                     .foregroundStyle(Theme.accentText)
                     .accessibilityHidden(true)
@@ -851,19 +917,19 @@ struct CardPurchaseFormView: View {
                     .accessibilityLabel("Limpar descrição")
                 }
             }
-            .padding(.leading, DS.spaceM)
-            .frame(minHeight: 60)
-            .background(fieldBackground,
-                        in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .padding(.leading, DS.space4)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
             .overlay(fieldBorder(isFocused: focusedField == .desc))
         }
     }
 
     private var amountField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Valor total")
-            HStack(spacing: DS.spaceS) {
+            HStack(spacing: DS.space2) {
                 Text("R$")
                     .font(DS.value)
                     .foregroundStyle(Theme.secondaryText)
@@ -879,39 +945,37 @@ struct CardPurchaseFormView: View {
                     .keyboardType(.decimalPad)
                     #endif
             }
-            .padding(.horizontal, DS.spaceM)
-            .frame(minHeight: 60)
-            .background(fieldBackground,
-                        in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .padding(.horizontal, DS.space4)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
             .overlay(fieldBorder(isFocused: focusedField == .amount))
-            // Altura reservada: erro não move o restante.
+            // Altura reservada: o erro não move o restante do formulário.
             Text(parsedAmount == nil
-                 ? "Valor inválido. Use vírgula nos centavos."
-                 : "Valor cheio da compra, antes da divisão em parcelas.")
+                 ? "Valor inválido. Use vírgula nos centavos." : " ")
                 .font(DS.caption)
-                .foregroundStyle(parsedAmount == nil
-                                 ? Theme.dangerText : Theme.secondaryText)
-                .frame(height: 16, alignment: .leading)
+                .foregroundStyle(Theme.dangerText)
+                .frame(height: DS.space4, alignment: .leading)
         }
     }
 
     private var installmentsField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Parcelas")
-            HStack(spacing: DS.spaceM) {
+            HStack(spacing: DS.space4) {
                 Button {
                     setInstallments(max(installments - 1, 1))
                 } label: {
                     Image(systemName: "minus")
                         .iconActionStyle()
-                        .background(fieldBackground, in: Circle())
+                        .background(Theme.surfaceFill, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .disabled((parsedInstallments ?? installments) <= 1)
                 .accessibilityLabel("Reduzir parcelas")
 
-                HStack(spacing: 2) {
+                HStack(spacing: DS.space1) {
                     TextField("1", text: $installmentsText)
                         .font(DS.value)
                         .monospacedDigit()
@@ -940,20 +1004,21 @@ struct CardPurchaseFormView: View {
                         .foregroundStyle(Theme.secondaryText)
                         .accessibilityHidden(true)
                 }
-                .padding(.horizontal, DS.spaceS)
+                .padding(.horizontal, DS.space2)
                 .frame(width: 92, height: 56)
-                .background(fieldBackground,
-                            in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+                .background(Theme.surfaceFill,
+                            in: RoundedRectangle(cornerRadius: DS.radiusM,
                                                  style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: DS.buttonRadius,
+                    RoundedRectangle(cornerRadius: DS.radiusM,
                                      style: .continuous)
                         .strokeBorder(parsedInstallments == nil
                                       ? Theme.dangerText
                                       : focusedField == .installments
-                                      ? Theme.accentText : fieldStroke,
+                                      ? Theme.accentText : Theme.surfaceStroke,
                                       lineWidth: focusedField == .installments
-                                      || parsedInstallments == nil ? 2 : 1)
+                                      || parsedInstallments == nil
+                                      ? DS.focusRing : DS.hairline)
                 )
 
                 Button {
@@ -961,14 +1026,14 @@ struct CardPurchaseFormView: View {
                 } label: {
                     Image(systemName: "plus")
                         .iconActionStyle()
-                        .background(fieldBackground, in: Circle())
+                        .background(Theme.surfaceFill, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .disabled((parsedInstallments ?? installments) >= 48)
                 .accessibilityLabel("Aumentar parcelas")
 
-                Spacer(minLength: DS.spaceS)
-                VStack(alignment: .trailing, spacing: 2) {
+                Spacer(minLength: DS.space2)
+                VStack(alignment: .trailing, spacing: DS.space1) {
                     Text("Por mês").captionStyle()
                     Text(monthlyInstallmentText)
                         .font(DS.secondary.weight(.semibold))
@@ -978,14 +1043,12 @@ struct CardPurchaseFormView: View {
                 .frame(minWidth: 104, alignment: .trailing)
             }
             .frame(minHeight: 56)
-            // Altura reservada: erro não move o restante do formulário.
+            // Altura reservada: o erro não move o restante do formulário.
             Text(parsedInstallments == nil
-                 ? "Informe de 1 a 48 parcelas."
-                 : "Digite a quantidade ou use os botões.")
+                 ? "Informe de 1 a 48 parcelas." : " ")
                 .font(DS.caption)
-                .foregroundStyle(parsedInstallments == nil
-                                 ? Theme.dangerText : Theme.secondaryText)
-                .frame(height: 16, alignment: .leading)
+                .foregroundStyle(Theme.dangerText)
+                .frame(height: DS.space4, alignment: .leading)
         }
     }
 
@@ -1002,10 +1065,10 @@ struct CardPurchaseFormView: View {
 
     @ViewBuilder
     private var cardSelector: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Cartão")
             if cards.count > 1 {
-                VStack(spacing: DS.spaceS) {
+                VStack(spacing: DS.space2) {
                     ForEach(cards) { card in
                         cardOption(card)
                     }
@@ -1021,9 +1084,9 @@ struct CardPurchaseFormView: View {
         return Button {
             withAnimation(.easeInOut(duration: 0.18)) { cardID = card.id }
         } label: {
-            HStack(spacing: DS.spaceM) {
+            HStack(spacing: DS.space4) {
                 InstitutionBadge(name: card.name, type: .corrente, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DS.space1) {
                     Text(card.name).itemTitleStyle().lineLimit(1)
                     Text(card.lastDigits.count == 4
                          ? "\(card.format.rawValue) · •••• \(card.lastDigits)"
@@ -1031,24 +1094,24 @@ struct CardPurchaseFormView: View {
                         .captionStyle()
                         .lineLimit(1)
                 }
-                Spacer(minLength: DS.spaceS)
+                Spacer(minLength: DS.space2)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(DS.iconFontL)
                     .foregroundStyle(selected ? Theme.accentText
                                               : Theme.secondaryText)
                     .opacity(selected ? 1 : 0.4)
             }
-            .padding(.horizontal, DS.spaceM)
+            .padding(.horizontal, DS.space4)
             .frame(minHeight: 56)
-            .background(fieldBackground,
-                        in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: DS.buttonRadius, style: .continuous)
-                    .strokeBorder(selected ? Theme.accentText : fieldStroke,
-                                  lineWidth: selected ? 2 : 1)
+                RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+                    .strokeBorder(selected ? Theme.accentText : Theme.surfaceStroke,
+                                  lineWidth: selected ? DS.focusRing : DS.hairline)
             )
-            .contentShape(RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
                                            style: .continuous))
         }
         .buttonStyle(.plain)
@@ -1057,16 +1120,20 @@ struct CardPurchaseFormView: View {
     }
 
     private var summaryRow: some View {
-        HStack(spacing: DS.spaceM) {
+        HStack(spacing: DS.space3) {
             Image(systemName: "calendar.badge.clock")
+                .font(DS.iconFont)
                 .foregroundStyle(Theme.accentText)
                 .accessibilityHidden(true)
             Text(summaryText)
-                .secondaryStyle()
+                .font(DS.secondary.weight(.semibold))
                 .lineLimit(2)
-            Spacer(minLength: DS.spaceS)
+            Spacer(minLength: DS.space2)
         }
-        .frame(minHeight: 44)
+        .padding(DS.space4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.accentText.opacity(0.12),
+                    in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
     }
 
     private var summaryText: String {
@@ -1083,41 +1150,33 @@ struct CardPurchaseFormView: View {
     }
 
     private var footerButtons: some View {
-        HStack(spacing: DS.spaceM) {
-            Button("Cancelar") { dismiss() }
-                .secondaryButton()
+        VStack(spacing: DS.space2) {
             Button { save() } label: {
                 Text(purchase == nil ? "Adicionar compra" : "Salvar alterações")
                     .frame(maxWidth: .infinity)
             }
             .primaryButton()
             .disabled(!canSave)
+            Button("Cancelar") { dismiss() }
+                .tertiaryButton()
+                .frame(maxWidth: .infinity)
         }
     }
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .font(DS.button)
+        Text(text.uppercased())
+            .font(DS.chip)
+            .tracking(0.8)
             .foregroundStyle(Theme.secondaryText)
             .accessibilityHidden(true)
     }
 
-    private var fieldBackground: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.08)
-            : Color.black.opacity(0.05)
-    }
 
-    private var fieldStroke: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.16)
-            : Color.black.opacity(0.10)
-    }
 
     private func fieldBorder(isFocused: Bool) -> some View {
-        RoundedRectangle(cornerRadius: DS.buttonRadius, style: .continuous)
-            .strokeBorder(isFocused ? Theme.accentText : fieldStroke,
-                          lineWidth: isFocused ? 2 : 1)
+        RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+            .strokeBorder(isFocused ? Theme.accentText : Theme.surfaceStroke,
+                          lineWidth: isFocused ? DS.focusRing : DS.hairline)
     }
 
     private func loadValues() {
@@ -1169,43 +1228,173 @@ struct PayInvoiceView: View {
     private var invoice: Double { Calc.currentInvoice(purchases: purchases) }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                LabeledContent("Cartão", value: card.name)
-                LabeledContent("Fatura atual", value: money(invoice, hidden: false))
-                Picker("Conta de pagamento", selection: $accountID) {
-                    Text("Sem conta").tag(UUID?.none)
-                    ForEach(accounts) { Text($0.name).tag(UUID?.some($0.id)) }
-                }
-                Text("Uma parcela de cada compra ativa deste cartão sai da conta escolhida.")
-                    .captionStyle()
-            }
-            .navigationTitle("Pagar fatura")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Confirmar pagamento") {
-                        for purchase in purchases where !purchase.isFinished {
-                            purchase.paidInstallments += 1
-                        }
-                        context.insert(FinanceTransaction(
-                            kind: .despesa, desc: "Fatura \(card.name)",
-                            amount: invoice, category: "Dívidas",
-                            accountID: accountID))
-                        dismiss()
-                    }
-                    .disabled(invoice <= 0)
+        VStack(alignment: .leading, spacing: DS.space6) {
+            header
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.space6) {
+                    invoiceCard
+                    accountSelector
+                    Text("Uma parcela de cada compra ativa deste cartão sai da conta escolhida.")
+                        .captionStyle()
                 }
             }
-            .onAppear {
-                accountID = accounts.first(where: \.isMain)?.id ?? accounts.first?.id
+            .scrollBounceBehavior(.basedOnSize)
+            footerButtons
+        }
+        .padding(DS.space6)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .appBackground()
+        #if os(iOS)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(DS.space6)
+        #endif
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 600)
+        #endif
+        .onAppear {
+            accountID = accounts.first(where: \.isMain)?.id ?? accounts.first?.id
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: DS.space4) {
+            InstitutionBadge(name: card.name, type: .corrente, size: 52)
+            VStack(alignment: .leading, spacing: DS.space1) {
+                Text("Pagar fatura")
+                    .screenTitleStyle()
+                Text(card.name)
+                    .secondaryStyle()
+                    .lineLimit(1)
+            }
+            Spacer(minLength: DS.space2)
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .iconActionStyle()
+                    .background(Theme.surfaceFill, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.secondaryText)
+            .accessibilityLabel("Cancelar")
+        }
+    }
+
+    private var invoiceCard: some View {
+        VStack(alignment: .leading, spacing: DS.space2) {
+            HStack(spacing: DS.space2) {
+                Capsule()
+                    .fill(Theme.vividGreen)
+                    .frame(width: DS.space8, height: DS.space1)
+                    .accessibilityHidden(true)
+                Text("FATURA ATUAL")
+                    .font(DS.chip)
+                    .tracking(0.8)
+                    .foregroundStyle(Color.white.opacity(0.75))
+            }
+            Text(money(invoice, hidden: false))
+                .valueStyle(large: true)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Label("Vence dia \(card.dueDay)", systemImage: "calendar.badge.clock")
+                .font(DS.caption)
+                .foregroundStyle(Color.white.opacity(0.72))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DS.space6)
+        .background(Theme.mainGradient,
+                    in: RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: DS.hairline)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    private var accountSelector: some View {
+        VStack(alignment: .leading, spacing: DS.space2) {
+            Text("CONTA DE PAGAMENTO")
+                .font(DS.chip)
+                .tracking(0.8)
+                .foregroundStyle(Theme.secondaryText)
+                .accessibilityHidden(true)
+            VStack(spacing: DS.space2) {
+                accountOption(id: nil, name: "Sem conta", detail: nil)
+                ForEach(accounts) { account in
+                    accountOption(id: account.id, name: account.name,
+                                  detail: account.type.rawValue)
+                }
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 420, minHeight: 320)
-        #endif
+    }
+
+    private func accountOption(id: UUID?, name: String, detail: String?) -> some View {
+        let selected = accountID == id
+        return Button {
+            withAnimation(.easeInOut(duration: 0.18)) { accountID = id }
+        } label: {
+            HStack(spacing: DS.space3) {
+                if let id, let account = accounts.first(where: { $0.id == id }) {
+                    InstitutionBadge(account: account, size: 36)
+                } else {
+                    Image(systemName: "minus.circle")
+                        .font(DS.iconFontL)
+                        .foregroundStyle(Theme.secondaryText)
+                        .frame(width: 36, height: 36)
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: DS.space1) {
+                    Text(name).itemTitleStyle().lineLimit(1)
+                    if let detail {
+                        Text(detail).captionStyle().lineLimit(1)
+                    }
+                }
+                Spacer(minLength: DS.space2)
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(DS.iconFontL)
+                    .foregroundStyle(selected ? Theme.accentText : Theme.secondaryText)
+                    .opacity(selected ? 1 : 0.4)
+            }
+            .padding(.horizontal, DS.space4)
+            .frame(minHeight: 56)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+                    .strokeBorder(selected ? Theme.accentText : Theme.surfaceStroke,
+                                  lineWidth: selected ? DS.focusRing : DS.hairline)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Conta \(name)")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private var footerButtons: some View {
+        VStack(spacing: DS.space2) {
+            Button { confirmPayment() } label: {
+                Text("Confirmar pagamento")
+                    .frame(maxWidth: .infinity)
+            }
+            .primaryButton()
+            .disabled(invoice <= 0)
+            Button("Cancelar") { dismiss() }
+                .tertiaryButton()
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func confirmPayment() {
+        for purchase in purchases where !purchase.isFinished {
+            purchase.paidInstallments += 1
+        }
+        context.insert(FinanceTransaction(
+            kind: .despesa, desc: "Fatura \(card.name)",
+            amount: invoice, category: "Dívidas",
+            accountID: accountID))
+        dismiss()
     }
 }
 

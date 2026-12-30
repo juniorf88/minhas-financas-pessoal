@@ -8,7 +8,7 @@
 [![SwiftUI](https://img.shields.io/badge/SwiftUI-Liquid%20Glass-2FA84F?style=flat-square&logo=apple&logoColor=white)](https://developer.apple.com/xcode/swiftui/)
 [![Plataformas](https://img.shields.io/badge/iOS%20%7C%20iPadOS%20%7C%20macOS-17%2B%20%2F%2014%2B-22201D?style=flat-square&logo=apple&logoColor=white)](#requisitos)
 [![Licença](https://img.shields.io/badge/licença-MIT-4ADE80?style=flat-square)](LICENSE)
-[![Status](https://img.shields.io/badge/status-em%20desenvolvimento-yellow?style=flat-square)](#roadmap)
+[![Versão](https://img.shields.io/badge/versão-1.0-2FA84F?style=flat-square)](#-novidades)
 
 [Funcionalidades](#-funcionalidades) · [Novidades](#-novidades) · [Começando](#-começando) · [Arquitetura](#-arquitetura) · [Privacidade](#-privacidade-e-backup) · [Roadmap](#-roadmap)
 
@@ -28,10 +28,10 @@ A interface segue o **Liquid Glass** da Apple, com materiais translúcidos nas b
 
 | Área | O que faz |
 | --- | --- |
-| 🏠 **Visão geral** | Dashboard adaptativo (grade de 2 colunas no iPad/Mac, empilhado no iPhone): hero com árvore do saldo (copa densa com saldo positivo, seca no negativo; escala normalizada por meta de orçamento e entre contas) e abas de contas por identidade visual da instituição (logo oficial carregada do domínio da instituição em tempo de execução, com cache e fallback cor + monograma offline), saldo com contagem animada, receitas/despesas e barras dos últimos meses, gráfico de orçamento mês a mês (meta x pago x pendente, últimos 6 meses) com categorias resumidas, suas contas em cartão alternável (swipe/setas/indicadores), pendências do mês, últimas transações, calendário de vencimentos e modo privacidade com blur |
+| 🏠 **Visão geral** | Dashboard no estilo do mockup aprovado: cabeçalho com data, saudação e botão Nova transação; hero em gradiente verde profundo → grafite com saldo total dominante, variação do mês, ações Adicionar valor/Ocultar saldo e árvore do saldo grande; grade alinhada com Orçamento do mês (blocos Pago × Pendente e meta), Despesas por categoria com anel interativo 3D/plano (hover do mouse e clique/toque destacam a categoria), Contas com logo oficial e saldo, Contas a pagar com próximos vencimentos e marcação de pagamento, e Transações recentes; no iPhone a mesma composição empilhada; calendário de vencimentos e modo privacidade com blur |
 | 🏦 **Contas** | Cadastro de contas correntes, poupança e dinheiro, com conta principal, saldo inicial e fluxo de entradas e saídas |
 | 💳 **Cartões** | Vários cartões em cards no padrão de Contas: formato físico/digital, bandeira e 4 últimos dígitos opcionais, fatura atual, limite disponível com barra de uso, vencimento e fechamento opcional, compras parceladas por cartão, pagamento de fatura por cartão e exclusão do cartão com as compras dele |
-| 📊 **Despesas** | Total do mês, gráfico de rosca por categoria (Swift Charts) e lançamentos recentes |
+| 📊 **Despesas** | Extrato do mês com receitas, despesas e transferências editáveis e excluíveis, total do mês e anel interativo por categoria com modo 3D/plano, hover e toque para destacar o valor |
 | 📌 **Contas fixas** | Recorrências mensais com status (a vencer, vence hoje, paga), filtros e percentual pago do mês |
 | 📈 **Investimentos** | Busca de ativos e cotação atual via **Yahoo Finance** (ações e FIIs da B3), variação do dia, resultado e participação na carteira |
 | 🧾 **Empréstimos** | Saldo devedor, percentual quitado com barra de progresso, previsão de quitação e registro de parcelas |
@@ -41,6 +41,44 @@ A interface segue o **Liquid Glass** da Apple, com materiais translúcidos nas b
 Extras: lançamento rápido pelo botão flutuante, transferência entre contas, relatório do mês, ocultar valores (R$ ••••), tema claro/escuro com um toque (ou seguir o sistema) e foto de perfil local (sem upload).
 
 ## 🆕 Novidades
+
+### v1.0 — 30/12/2026
+
+Primeira versão estável, aprovada em uso real no Mac.
+
+- Dashboard recomposta: sidebar no iPad/Mac, hero com árvore do saldo, grade de cards alinhados com alturas iguais por linha
+- Anel interativo de despesas 3D/plano na Visão geral e em Despesas, com hover do mouse e clique/toque destacando a categoria
+- Auditoria de design system: escala de espaçamento 4/8, tokens de raio/elevação/estados, cards sólidos e tipografia fechada
+- Extrato do mês com receitas editáveis e excluíveis, e lançamento de conta excluída fora dos totais
+- Excluir todos os dados em Configurações, com confirmação
+- Correções de alinhamento da grade e de compilação
+
+### 30/12/2026 — Redesign visual
+
+- Dashboard em grade de cards alinhados, alturas iguais por linha e respiro generoso (padding interno de 24)
+- Hero forte em gradiente verde profundo → grafite, com árvore do saldo maior, saldo em destaque e faixa limpa de entradas, saídas e total
+- Cards de conteúdo sólidos (branco no claro, grafite sobre preto verdadeiro no escuro) com hairline e elevação sutil; vidro só nos controles flutuantes
+- Cabeçalhos com título maior e ícone em tile; hierarquia valor > título > detalhe em métricas, orçamento, pendências e transações
+- Barra lateral do iPad/Mac com marca e seleção em verde profundo; botão + em gradiente com elevação; estado vazio com ícone em tile e ação opcional
+- Legenda do donut com valor e percentual alinhados à direita; escala de espaçamento estrita 4/8/12/16/24/32/48, sem exceções
+
+### 30/12/2026 — Auditoria do design system
+
+- Espaçamento normalizado para a escala estrita 4/8/12/16/24/32/48 em todo o app; valores arbitrários (3, 6, 10, 14) eliminados
+- Tokens novos: raios em família única, elevação em dois níveis, estados pressed/disabled únicos, escala tipográfica e de ícones fechadas
+- Subtítulos de tela que só repetiam o título removidos; totais mantidos no cabeçalho
+
+### 30/12/2026 — Visão geral no estilo do mockup
+
+- Dashboard recomposto: hero compacto com saldo total e árvore grande, grade de 3 cards (Orçamento do mês, Despesas por categoria, Contas) e de 2 cards (Contas a pagar, Transações recentes), alturas iguais por linha
+- **Anel de despesas interativo na Visão geral e em Despesas**: passar o mouse/trackpad sobre a fatia ou a legenda destaca a categoria (fatia avança, outras cinza, centro com valor e percentual) e sair limpa; clique/toque fixa o destaque e clicar de novo ou no centro limpa
+- Barra lateral com marca, seleção com barra verde, usuário e ajustes no rodapé; botão flutuante some na Visão geral, onde o cabeçalho já tem Nova transação
+
+### 30/12/2026 — Donut 3D em Despesas
+
+- Gráfico de categorias com alternância **3D/plano**: no 3D o anel deita com profundidade; na troca, gira e as fatias sobem em sequência
+- Toque na fatia ou na legenda destaca a categoria, as demais ficam cinza e o centro mostra valor e percentual do mês; toque de novo ou no centro limpa
+- Entrada das fatias uma a uma, sem som; com Reduce Motion, sem giro nem spring
 
 ### 30/12/2026 — Dashboard, design system e Cartões
 
@@ -99,8 +137,8 @@ Extras: lançamento rápido pelo botão flutuante, transferência entre contas, 
 ### Rodando o projeto
 
 ```bash
-git clone https://github.com/juniorf88/controle-financeiro-apple.git
-cd controle-financeiro-apple
+git clone https://github.com/juniorf88/minhas-financas-pessoal.git
+cd minhas-financas-pessoal
 open ControleFinanceiro.xcodeproj
 ```
 

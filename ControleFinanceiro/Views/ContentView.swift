@@ -7,7 +7,7 @@ enum AppTab: String, CaseIterable, Identifiable {
     case card = "Cartões"
     case expenses = "Despesas"
     case fixed = "Fixas"
-    case investments = "Investir"
+    case investments = "Investimentos"
     case loans = "Dívidas"
 
     var id: String { rawValue }
@@ -29,8 +29,10 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("hideValues") private var hideValues = false
     @AppStorage("appearance") private var appearance = "system" // system | light | dark
+    @AppStorage("userName") private var userName = ""
     @State private var selection: AppTab = .overview
     @State private var showingNewTransaction = false
+    @State private var showingSettings = false
 
     var body: some View {
         Group {
@@ -45,19 +47,76 @@ struct ContentView: View {
                     }
                 }
             } else {
-                // iPad/Mac: barra lateral
+                // iPad/Mac: barra lateral no estilo do mockup —
+                // marca com árvore no topo, navegação com seleção
+                // em pílula escura e barra verde à esquerda, usuário
+                // e ajustes no rodapé.
                 NavigationSplitView {
-                    List(AppTab.allCases, selection: Binding(
-                        get: { selection as AppTab? },
-                        set: { if let value = $0 { selection = value } }
-                    )) { tab in
-                        Label(tab.rawValue, systemImage: tab.icon).tag(tab)
+                    VStack(alignment: .leading, spacing: DS.space2) {
+                        HStack(spacing: DS.space3) {
+                            Image(systemName: "tree.fill")
+                                .font(DS.iconFontL)
+                                .foregroundStyle(.white)
+                                .frame(width: 44, height: 44)
+                                .background(
+                                    LinearGradient(colors: [Theme.deepGreen, Theme.graphite],
+                                                   startPoint: .topLeading,
+                                                   endPoint: .bottomTrailing),
+                                    in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                         style: .continuous))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: DS.space1) {
+                                Text("Controle")
+                                    .font(Font.system(size: 20, weight: .bold))
+                                    .lineLimit(1)
+                                Text("Financeiro")
+                                    .font(DS.caption)
+                                    .foregroundStyle(Theme.secondaryText)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.bottom, DS.space4)
+
+                        ForEach(AppTab.allCases) { tab in
+                            sidebarItem(tab)
+                        }
+
+                        Spacer(minLength: DS.space4)
+                        RowDivider()
+                        HStack(spacing: DS.space3) {
+                            ProfileAvatarView(size: 40)
+                            VStack(alignment: .leading, spacing: DS.space1) {
+                                Text(userName.isEmpty ? "Perfil" : userName)
+                                    .font(DS.secondary.weight(.semibold))
+                                    .lineLimit(1)
+                                Text("Finanças pessoais")
+                                    .font(DS.caption)
+                                    .foregroundStyle(Theme.secondaryText)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: DS.space2)
+                            Button {
+                                showingSettings = true
+                            } label: {
+                                Image(systemName: "gearshape")
+                                    .font(DS.iconFont)
+                                    .foregroundStyle(Theme.secondaryText)
+                                    .frame(width: DS.iconButtonSize,
+                                           height: DS.iconButtonSize)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Configurações")
+                        }
                     }
-                    .navigationTitle("Controle Financeiro")
-                    .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
-                    .background(colorScheme == .dark ? Theme.trueBlack : Color.clear)
+                    .padding(DS.space4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity,
+                           alignment: .topLeading)
+                    .background(colorScheme == .dark
+                                ? Theme.trueBlack : Theme.sand)
+                    .sheet(isPresented: $showingSettings) { SettingsView() }
                     #if os(macOS)
-                    .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+                    .navigationSplitViewColumnWidth(min: 220, ideal: 252)
                     #endif
                 } detail: {
                     NavigationStack { screen(for: selection) }
@@ -67,30 +126,86 @@ struct ContentView: View {
         .tint(Theme.accentText)
         .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
         .overlay(alignment: .bottomTrailing) {
-            // Botão flutuante + com vidro interativo (Liquid Glass no 26+)
+            // Botão flutuante +: gradiente verde profundo → grafite.
+            // Na Visão geral ele some: o cabeçalho já tem o botão
+            // "Nova transação" (sem ação duplicada, como no mockup).
+            if selection != .overview {
             Button {
                 showingNewTransaction = true
             } label: {
                 Image(systemName: "plus")
-                    .font(.title2.weight(.semibold))
+                    .font(Font.system(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 56, height: 56)
+                    .frame(width: DS.fabSize, height: DS.fabSize)
+                    .background(
+                        LinearGradient(colors: [Theme.deepGreen, Theme.graphite],
+                                       startPoint: .topLeading,
+                                       endPoint: .bottomTrailing),
+                        in: Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.20),
+                                                   lineWidth: DS.hairline))
             }
-            .glassPill(tinted: true)
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
-            .padding(.trailing, 20)
-            .padding(.bottom, sizeClass == .compact ? 84 : 24)
+            .buttonStyle(.plain)
+            .elevation(.floating)
+            .padding(.trailing, DS.space4)
+            .padding(.bottom, sizeClass == .compact ? 84 : DS.space6)
             .accessibilityLabel("Adicionar lançamento")
+            }
         }
         .sheet(isPresented: $showingNewTransaction) {
             TransactionFormView()
         }
     }
 
+    /// Item da barra lateral: ícone semibold, seleção em pílula
+    /// com barra verde vivo à esquerda (acento fino do mockup).
+    private func sidebarItem(_ tab: AppTab) -> some View {
+        let isSelected = selection == tab
+        return Button {
+            selection = tab
+        } label: {
+            HStack(spacing: DS.space3) {
+                Image(systemName: tab.icon)
+                    .font(DS.iconFont)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                Text(tab.rawValue)
+                    .font(isSelected
+                          ? DS.secondary.weight(.bold)
+                          : DS.secondary.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, DS.space3)
+            .frame(minHeight: 44)
+            .foregroundStyle(isSelected ? Color.primary : Theme.secondaryText)
+            .background(isSelected
+                        ? (colorScheme == .dark
+                           ? Color.white.opacity(0.10)
+                           : Theme.deepGreen.opacity(0.12))
+                        : Color.clear,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                             style: .continuous))
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: DS.radiusXS,
+                                     style: .continuous)
+                        .fill(Theme.vividGreen)
+                        .frame(width: 4, height: 24)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                           style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.rawValue)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
     @ViewBuilder
     private func screen(for tab: AppTab) -> some View {
         switch tab {
-        case .overview: OverviewView()
+        case .overview: OverviewView(navigate: { selection = $0 })
         case .accounts: AccountsView()
         case .card: CardView()
         case .expenses: ExpensesView()
@@ -114,14 +229,14 @@ struct AppToolbar: ToolbarContent {
             Button {
                 showingSettings = true
             } label: {
-                Image(systemName: "gearshape.fill").font(.system(size: DS.iconSize, weight: .semibold))
+                Image(systemName: "gearshape.fill").font(DS.iconFont)
             }
             .accessibilityLabel("Configurações")
             .sheet(isPresented: $showingSettings) { SettingsView() }
             Button {
                 hideValues.toggle()
             } label: {
-                Image(systemName: hideValues ? "eye.slash.fill" : "eye.fill").font(.system(size: DS.iconSize, weight: .semibold))
+                Image(systemName: hideValues ? "eye.slash.fill" : "eye.fill").font(DS.iconFont)
             }
             .accessibilityLabel(hideValues ? "Mostrar valores" : "Ocultar valores")
 
@@ -130,7 +245,7 @@ struct AppToolbar: ToolbarContent {
             Button {
                 appearance = colorScheme == .dark ? "light" : "dark"
             } label: {
-                Image(systemName: colorScheme == .dark ? "sun.max.fill" : "moon.fill").font(.system(size: DS.iconSize, weight: .semibold))
+                Image(systemName: colorScheme == .dark ? "sun.max.fill" : "moon.fill").font(DS.iconFont)
             }
             .accessibilityLabel(colorScheme == .dark
                                 ? "Tema claro"
@@ -139,25 +254,45 @@ struct AppToolbar: ToolbarContent {
     }
 }
 
-/// Estado vazio amigável.
+/// Estado vazio: ícone em tile, título, detalhe e ação opcional.
 struct EmptyStateView: View {
     let icon: String
     let title: String
     let message: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(spacing: DS.spaceS) {
+        VStack(spacing: DS.space4) {
             Image(systemName: icon)
-                .font(.system(size: 40))
+                .font(Font.system(size: 28, weight: .semibold))
                 .foregroundStyle(Theme.accentText)
-            Text(title).cardTitleStyle()
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(Theme.secondaryText)
-                .multilineTextAlignment(.center)
+                .frame(width: 64, height: 64)
+                .background(colorScheme == .dark
+                            ? Theme.accentText.opacity(0.16)
+                            : Theme.deepGreen.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: DS.radiusL,
+                                                 style: .continuous))
+                .accessibilityHidden(true)
+            VStack(spacing: DS.space2) {
+                Text(title)
+                    .font(Font.system(size: 20, weight: .bold))
+                    .multilineTextAlignment(.center)
+                Text(message)
+                    .font(DS.secondary)
+                    .foregroundStyle(Theme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(DS.bodyLineSpacing)
+                    .frame(maxWidth: 420)
+            }
+            if let actionTitle, let action {
+                Button(actionTitle) { action() }
+                    .primaryButton()
+            }
         }
         .frame(maxWidth: .infinity)
-        .padding(DS.spaceL)
+        .padding(DS.space8)
         .glassCard()
     }
 }

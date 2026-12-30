@@ -1,6 +1,10 @@
 import SwiftUI
 import SwiftData
 
+/// Contas: saldo total em destaque no gradiente profundo → grafite e
+/// grade de cards de altura igual por linha — logo oficial grande,
+/// saldo dominante, entradas/saídas como métricas alinhadas e ações
+/// visíveis, sem menu de 3 pontos e sem botão duplicado.
 struct AccountsView: View {
     @AppStorage("hideValues") private var hideValues = false
     @Environment(\.modelContext) private var context
@@ -13,12 +17,12 @@ struct AccountsView: View {
     private var total: Double {
         accounts.reduce(0) { $0 + Calc.balance(of: $1, transactions: transactions) }
     }
+    private var mainAccount: Account? { accounts.first(where: \.isMain) }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ScreenHeader(title: "Contas",
-                             subtitle: "Total: \(money(total, hidden: hideValues))") {
+            VStack(alignment: .leading, spacing: DS.space4) {
+                ScreenHeader(title: "Contas") {
                     Button { showingNew = true } label: {
                         Label("Adicionar", systemImage: "plus")
                     }
@@ -31,22 +35,26 @@ struct AccountsView: View {
                                    title: "Nenhuma conta ainda",
                                    message: "Corrente, poupança ou dinheiro, com saldo inicial.")
                 } else {
-                    // Grade no padrão do dashboard: 2 colunas em
-                    // iPad/Mac, 1 coluna no iPhone.
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300),
-                                                 spacing: DS.cardSpacing)],
-                              spacing: DS.cardSpacing) {
+                    totalHero
+
+                    Text("SUAS CONTAS")
+                        .font(DS.chip)
+                        .tracking(0.8)
+                        .foregroundStyle(Theme.secondaryText)
+                        .padding(.top, DS.space2)
+
+                    // Grade: 2 colunas em iPad/Mac, 1 coluna no iPhone.
+                    // Cards da mesma linha têm a mesma altura.
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320),
+                                                 spacing: DS.space4)],
+                              spacing: DS.space4) {
                         ForEach(accounts) { account in
                             accountCard(account)
                         }
                     }
                 }
-
-                Label("Valor inicial + entradas − saídas e transferências.",
-                      systemImage: "info.circle")
-                    .captionStyle()
             }
-            .padding(DS.screenPadding)
+            .padding(DS.space4)
             .frame(maxWidth: 1120)
             .frame(maxWidth: .infinity)
         }
@@ -84,113 +92,165 @@ struct AccountsView: View {
         return "Os \(linked) lançamentos vinculados ficam, mas fora dos saldos."
     }
 
-    /// Card de conta no padrão da tela inicial: logo oficial, nome,
-    /// tipo/principal, saldo dominante, entradas/saídas e ações
-    /// visíveis (estrela, editar, excluir) — sem menu de 3 pontinhos.
-    /// Altura fixa: nenhum card muda de tamanho pelo conteúdo.
-    private func accountCard(_ account: Account) -> some View {
-        VStack(alignment: .leading, spacing: DS.spaceM) {
-            HStack(alignment: .center, spacing: DS.spaceM) {
-                InstitutionBadge(name: account.name, type: account.type, size: 48)
-                VStack(alignment: .leading, spacing: DS.spaceXS) {
-                    Text(account.name)
-                        .cardTitleStyle()
-                        .lineLimit(1)
-                    HStack(spacing: DS.spaceS) {
-                        StatusChip(text: account.type.rawValue)
-                        if account.isMain {
-                            StatusChip(text: "Principal", icon: "star.fill")
-                        }
-                    }
-                }
-                Spacer(minLength: DS.spaceS)
-                cardActions(account)
-            }
+    // MARK: - Saldo total
 
-            VStack(alignment: .leading, spacing: DS.spaceXS) {
-                Text("Saldo atual").captionStyle()
-                Text(money(Calc.balance(of: account, transactions: transactions),
-                           hidden: hideValues))
-                    .valueStyle(large: true)
+    private var totalHero: some View {
+        VStack(alignment: .leading, spacing: DS.space2) {
+            HStack(spacing: DS.space2) {
+                Capsule()
+                    .fill(Theme.vividGreen)
+                    .frame(width: DS.space8, height: DS.space1)
+                    .accessibilityHidden(true)
+                Text("SALDO TOTAL")
+                    .font(DS.chip)
+                    .tracking(0.8)
+                    .foregroundStyle(Color.white.opacity(0.75))
+                Spacer(minLength: DS.space2)
+                Text(accounts.count == 1 ? "1 conta" : "\(accounts.count) contas")
+                    .font(DS.chip)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, DS.space3)
+                    .padding(.vertical, DS.space1)
+                    .background(Color.white.opacity(0.16), in: Capsule())
+            }
+            Text(money(total, hidden: hideValues))
+                .valueStyle(large: true)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let mainAccount {
+                Label("Principal: \(mainAccount.name)", systemImage: "star.fill")
+                    .font(DS.secondary)
+                    .foregroundStyle(Color.white.opacity(0.75))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DS.space6)
+        .background(Theme.mainGradient,
+                    in: RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: DS.hairline)
+        )
+        .elevation(.floating)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Card de conta
+
+    private func accountCard(_ account: Account) -> some View {
+        VStack(alignment: .leading, spacing: DS.space4) {
+            HStack(alignment: .center, spacing: DS.space3) {
+                InstitutionBadge(name: account.name, type: account.type, size: 56)
+                VStack(alignment: .leading, spacing: DS.space1) {
+                    Text(account.name)
+                        .font(DS.cardTitleStrong)
+                        .lineLimit(1)
+                    Text(account.isMain
+                         ? "\(account.type.rawValue) · Principal"
+                         : account.type.rawValue)
+                        .captionStyle()
+                        .lineLimit(1)
+                }
+                Spacer(minLength: DS.space2)
+                HStack(spacing: 0) {
+                    Button { editing = account } label: {
+                        Image(systemName: "pencil")
+                            .iconActionStyle()
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Editar conta \(account.name)")
+                    Button { deleting = account } label: {
+                        Image(systemName: "trash")
+                            .iconActionStyle()
+                            .foregroundStyle(Theme.dangerText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Excluir conta \(account.name)")
+                }
             }
 
-            HStack(spacing: DS.spaceL) {
-                flowItem(icon: "arrow.down.circle.fill", label: "Entradas",
-                         value: Calc.entries(of: account, transactions: transactions),
-                         color: Theme.accentText)
-                flowItem(icon: "arrow.up.circle.fill", label: "Saídas",
-                         value: Calc.exits(of: account, transactions: transactions),
-                         color: Theme.dangerText)
-                Spacer(minLength: DS.spaceS)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("Saldo inicial").captionStyle()
+            HStack(alignment: .bottom, spacing: DS.space4) {
+                VStack(alignment: .leading, spacing: DS.space1) {
+                    Text("SALDO")
+                        .font(DS.chip)
+                        .tracking(0.8)
+                        .foregroundStyle(Theme.secondaryText)
+                    Text(money(Calc.balance(of: account, transactions: transactions),
+                               hidden: hideValues))
+                        .valueStyle(large: true)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: DS.space2)
+                VStack(alignment: .trailing, spacing: DS.space1) {
+                    Text("Inicial").captionStyle()
                     Text(money(account.initialBalance, hidden: hideValues))
                         .font(DS.secondary.weight(.semibold))
+                        .foregroundStyle(Theme.secondaryText)
                         .monospacedDigit()
                         .lineLimit(1)
                 }
             }
+
+            Spacer(minLength: 0)
+
+            Rectangle()
+                .fill(Theme.surfaceStroke)
+                .frame(height: DS.hairline)
+                .accessibilityHidden(true)
+
+            HStack(alignment: .center, spacing: DS.space4) {
+                flowItem(icon: "arrow.down.circle.fill", label: "Entradas",
+                         value: Calc.entries(of: account, transactions: transactions),
+                         color: Theme.accentText)
+                Rectangle()
+                    .fill(Theme.surfaceStroke)
+                    .frame(width: DS.hairline, height: DS.space8)
+                    .accessibilityHidden(true)
+                flowItem(icon: "arrow.up.circle.fill", label: "Saídas",
+                         value: Calc.exits(of: account, transactions: transactions),
+                         color: Theme.dangerText)
+                Spacer(minLength: DS.space2)
+                Button {
+                    for a in accounts { a.isMain = (a.id == account.id) }
+                } label: {
+                    Image(systemName: account.isMain ? "star.fill" : "star")
+                        .iconActionStyle()
+                        .foregroundStyle(account.isMain
+                                         ? Theme.accentText : Theme.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(account.isMain
+                                    ? "\(account.name) é a conta principal"
+                                    : "Definir \(account.name) como principal")
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 196)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .appCard()
         .accessibilityElement(children: .contain)
     }
 
     private func flowItem(icon: String, label: String,
                           value: Double, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: DS.space1) {
             Label(label, systemImage: icon)
                 .font(DS.caption)
                 .foregroundStyle(color)
+                .lineLimit(1)
             Text(money(value, hidden: hideValues))
                 .font(DS.secondary.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
         }
     }
-
-    /// Ações visíveis e padronizadas, alvos de 44pt.
-    private func cardActions(_ account: Account) -> some View {
-        HStack(spacing: 0) {
-            Button {
-                for a in accounts { a.isMain = (a.id == account.id) }
-            } label: {
-                Image(systemName: account.isMain ? "star.fill" : "star")
-                    .iconActionStyle()
-                    .foregroundStyle(account.isMain
-                                     ? Theme.accentText : Theme.secondaryText)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(account.isMain
-                                ? "\(account.name) é a conta principal"
-                                : "Definir \(account.name) como principal")
-
-            Button { editing = account } label: {
-                Image(systemName: "pencil")
-                    .iconActionStyle()
-                    .foregroundStyle(Theme.secondaryText)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Editar conta \(account.name)")
-
-            Button { deleting = account } label: {
-                Image(systemName: "trash")
-                    .iconActionStyle()
-                    .foregroundStyle(Theme.dangerText)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Excluir conta \(account.name)")
-        }
-    }
 }
 
-/// Formulário de conta (adicionar/editar): popup moderno no estilo da
-/// tela inicial — tudo visível de uma vez, sem menu escondido.
-/// Nome com placeholder e prévia da logo, tipo em cartões selecionáveis,
-/// saldo em R$ e toggle de conta principal.
+/// Formulário de conta (adicionar/editar): tudo visível de uma vez,
+/// sem menu escondido. Prévia da logo no cabeçalho, tipo em cartões
+/// selecionáveis, saldo em R$ e toggle de conta principal.
 struct AccountFormView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -228,11 +288,11 @@ struct AccountFormView: View {
     private var canSave: Bool { !trimmedName.isEmpty && !balanceIsInvalid }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.spaceL) {
+        VStack(alignment: .leading, spacing: DS.space6) {
             header
 
             ScrollView {
-                VStack(alignment: .leading, spacing: DS.spaceL) {
+                VStack(alignment: .leading, spacing: DS.space6) {
                     nameField
                     typeSelector
                     balanceField
@@ -244,14 +304,14 @@ struct AccountFormView: View {
 
             footerButtons
         }
-        .padding(DS.spaceL)
+        .padding(DS.space6)
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .appBackground()
         #if os(iOS)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
+        .presentationCornerRadius(DS.space6)
         #endif
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 600)
@@ -267,24 +327,25 @@ struct AccountFormView: View {
     // MARK: - Cabeçalho
 
     private var header: some View {
-        HStack(alignment: .center, spacing: DS.spaceM) {
+        HStack(alignment: .center, spacing: DS.space4) {
             InstitutionBadge(name: trimmedName, type: type, size: 52)
-            VStack(alignment: .leading, spacing: DS.spaceXS) {
+            VStack(alignment: .leading, spacing: DS.space1) {
                 Text(account == nil ? "Adicionar conta" : "Editar conta")
                     .screenTitleStyle()
                 Text(trimmedName.isEmpty
-                     ? "Dados da conta."
+                     ? typeLabel(type)
                      : "\(typeLabel(type)) · \(trimmedName)")
                     .secondaryStyle()
                     .lineLimit(1)
             }
-            Spacer(minLength: DS.spaceS)
+            Spacer(minLength: DS.space2)
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
                     .iconActionStyle()
-                    .background(fieldBackground, in: Circle())
+                    .background(Theme.surfaceFill, in: Circle())
             }
             .buttonStyle(.plain)
+            .foregroundStyle(Theme.secondaryText)
             .accessibilityLabel("Cancelar")
         }
     }
@@ -292,10 +353,9 @@ struct AccountFormView: View {
     // MARK: - Campos
 
     private var nameField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Nome")
-            HStack(spacing: DS.spaceM) {
-                InstitutionBadge(name: trimmedName, type: type, size: 40)
+            HStack(spacing: DS.space3) {
                 TextField("Ex.: Itaú, Inter, Carteira", text: $name)
                     .font(DS.body)
                     .textFieldStyle(.plain)
@@ -315,19 +375,19 @@ struct AccountFormView: View {
                     .accessibilityLabel("Limpar nome")
                 }
             }
-            .padding(.leading, DS.spaceM)
-            .frame(minHeight: 60)
-            .background(fieldBackground,
-                        in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .padding(.leading, DS.space4)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
             .overlay(fieldBorder(isFocused: focusedField == .name))
         }
     }
 
     private var typeSelector: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             fieldLabel("Tipo")
-            HStack(spacing: DS.spaceS) {
+            HStack(spacing: DS.space2) {
                 ForEach(AccountType.allCases) { option in
                     typeCard(option)
                 }
@@ -340,32 +400,32 @@ struct AccountFormView: View {
         return Button {
             withAnimation(.easeInOut(duration: 0.18)) { type = option }
         } label: {
-            VStack(spacing: DS.spaceS) {
+            VStack(spacing: DS.space2) {
                 Image(systemName: typeIcon(option))
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(DS.iconFontL)
                 Text(typeLabel(option))
                     .font(DS.button)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(DS.iconFont)
                     .opacity(selected ? 1 : 0.35)
             }
             .foregroundStyle(selected ? Color.white : Color.primary)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 104)
+            .frame(minHeight: 96)
             .background {
-                RoundedRectangle(cornerRadius: DS.buttonRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .fill(selected
                           ? AnyShapeStyle(Theme.mainGradient)
-                          : AnyShapeStyle(fieldBackground))
+                          : AnyShapeStyle(Theme.surfaceFill))
             }
             .overlay(
-                RoundedRectangle(cornerRadius: DS.buttonRadius, style: .continuous)
-                    .strokeBorder(selected ? Color.clear : fieldStroke, lineWidth: 1)
+                RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+                    .strokeBorder(selected ? Color.clear : Theme.surfaceStroke, lineWidth: DS.hairline)
             )
-            .contentShape(RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
                                            style: .continuous))
         }
         .buttonStyle(.plain)
@@ -374,13 +434,13 @@ struct AccountFormView: View {
     }
 
     private var balanceField: some View {
-        VStack(alignment: .leading, spacing: DS.spaceS) {
-            fieldLabel("Saldo")
-            HStack(spacing: DS.spaceS) {
+        VStack(alignment: .leading, spacing: DS.space2) {
+            fieldLabel("Saldo inicial")
+            HStack(spacing: DS.space2) {
                 Button { toggleBalanceSign() } label: {
                     Image(systemName: balanceText.hasPrefix("-")
                           ? "minus.circle.fill" : "plusminus.circle")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(DS.iconFontL)
                         .foregroundStyle(balanceText.hasPrefix("-")
                                          ? Theme.dangerText : Theme.accentText)
                         .frame(width: DS.iconButtonSize,
@@ -408,34 +468,33 @@ struct AccountFormView: View {
                     .keyboardType(.decimalPad)
                     #endif
             }
-            .padding(.horizontal, DS.spaceS)
-            .frame(minHeight: 60)
-            .background(fieldBackground,
-                        in: RoundedRectangle(cornerRadius: DS.buttonRadius,
+            .padding(.horizontal, DS.space2)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
             .overlay(fieldBorder(isFocused: focusedField == .balance))
 
-            Text(balanceIsInvalid
-                 ? "Valor inválido. Use vírgula nos centavos."
-                 : "Pode deixar zero e ajustar depois.")
+            // Altura reservada: o erro não move o restante do formulário.
+            Text(balanceIsInvalid ? "Valor inválido. Use vírgula nos centavos." : " ")
                 .font(DS.caption)
-                .foregroundStyle(balanceIsInvalid
-                                 ? Theme.dangerText : Theme.secondaryText)
+                .foregroundStyle(Theme.dangerText)
+                .frame(height: DS.space4, alignment: .leading)
         }
     }
 
     private var mainToggle: some View {
-        HStack(spacing: DS.spaceM) {
+        HStack(spacing: DS.space4) {
             Image(systemName: "star.fill")
-                .font(.system(size: DS.iconSize, weight: .semibold))
+                .font(DS.iconFont)
                 .foregroundStyle(Theme.accentText)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: DS.space1) {
                 Text("Conta principal").itemTitleStyle()
-                Text("Aparece em destaque na tela inicial.")
+                Text("Destaque na tela inicial.")
                     .captionStyle()
             }
-            Spacer(minLength: DS.spaceS)
+            Spacer(minLength: DS.space2)
             Toggle("Conta principal", isOn: $isMain)
                 .labelsHidden()
                 .tint(Theme.accentText)
@@ -445,43 +504,33 @@ struct AccountFormView: View {
     }
 
     private var footerButtons: some View {
-        HStack(spacing: DS.spaceM) {
-            Button("Cancelar") { dismiss() }
-                .secondaryButton()
+        VStack(spacing: DS.space2) {
             Button { save() } label: {
                 Text(account == nil ? "Adicionar conta" : "Salvar alterações")
                     .frame(maxWidth: .infinity)
             }
             .primaryButton()
             .disabled(!canSave)
+            Button("Cancelar") { dismiss() }
+                .tertiaryButton()
+                .frame(maxWidth: .infinity)
         }
     }
 
     // MARK: - Estilo dos campos
 
     private func fieldLabel(_ text: String) -> some View {
-        Text(text)
-            .font(DS.button)
+        Text(text.uppercased())
+            .font(DS.chip)
+            .tracking(0.8)
             .foregroundStyle(Theme.secondaryText)
             .accessibilityHidden(true)
     }
 
-    private var fieldBackground: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.08)
-            : Color.black.opacity(0.05)
-    }
-
-    private var fieldStroke: Color {
-        colorScheme == .dark
-            ? Color.white.opacity(0.16)
-            : Color.black.opacity(0.10)
-    }
-
     private func fieldBorder(isFocused: Bool) -> some View {
-        RoundedRectangle(cornerRadius: DS.buttonRadius, style: .continuous)
-            .strokeBorder(isFocused ? Theme.accentText : fieldStroke,
-                          lineWidth: isFocused ? 2 : 1)
+        RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+            .strokeBorder(isFocused ? Theme.accentText : Theme.surfaceStroke,
+                          lineWidth: isFocused ? DS.focusRing : DS.hairline)
     }
 
     private func typeLabel(_ option: AccountType) -> String {

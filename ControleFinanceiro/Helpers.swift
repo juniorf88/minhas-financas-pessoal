@@ -69,6 +69,25 @@ enum Theme {
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// Preenchimento de campo/controle secundário (antes duplicado em
+    /// cinco arquivos com os mesmos valores).
+    static var surfaceFill: Color {
+        adaptive(light: Color.black.opacity(0.05),
+                 dark: Color.white.opacity(0.08))
+    }
+
+    /// Borda de campo/controle secundário em repouso.
+    static var surfaceStroke: Color {
+        adaptive(light: Color.black.opacity(0.10),
+                 dark: Color.white.opacity(0.16))
+    }
+
+    /// Borda de botão secundário (um passo acima da de campo).
+    static var secondaryButtonStroke: Color {
+        adaptive(light: Color.black.opacity(0.14),
+                 dark: Color.white.opacity(0.22))
+    }
+
     /// Âmbar discreto para avisos (vencimento próximo, preço antigo).
     static var warningText: Color {
         adaptive(light: Color(red: 0.62, green: 0.38, blue: 0.05),
@@ -293,7 +312,7 @@ struct InstitutionBadge: View {
                     }
                     .overlay(
                         RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: DS.hairline)
                     )
     }
 }
@@ -387,7 +406,7 @@ struct InstitutionLogoView<Fallback: View>: View {
                                                          style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: DS.hairline)
                         )
                 } else {
                     image
@@ -400,7 +419,7 @@ struct InstitutionLogoView<Fallback: View>: View {
                                                          style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                                .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
+                                .strokeBorder(Color.black.opacity(0.08), lineWidth: DS.hairline)
                         )
                 }
             } else {
@@ -497,6 +516,15 @@ enum Calc {
     static func isSameMonth(_ date: Date, year: Int, month: Int) -> Bool {
         let c = Calendar.current.dateComponents([.year, .month], from: date)
         return c.year == year && c.month == month
+    }
+
+    /// Lançamento conta nos totais só se a conta dele ainda existe
+    /// (ou se foi lançado sem conta). Conta excluída deixa o
+    /// lançamento visível no extrato para excluir, mas fora dos
+    /// totais — nada de valor órfão no chip/saldo sem origem.
+    static func isLinked(_ t: FinanceTransaction, accounts: [Account]) -> Bool {
+        guard let accountID = t.accountID else { return true }
+        return accounts.contains { $0.id == accountID }
     }
 
     static func expenses(transactions: [FinanceTransaction], year: Int, month: Int) -> [FinanceTransaction] {
@@ -608,7 +636,7 @@ struct ProfileAvatarView: View {
                 .scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(Circle())
-                .overlay(Circle().strokeBorder(Theme.accentText.opacity(0.6), lineWidth: 2))
+                .overlay(Circle().strokeBorder(Theme.accentText.opacity(0.6), lineWidth: DS.focusRing))
         } else {
             ZStack(alignment: .bottomTrailing) {
                 Text(String(userName.first ?? "J").uppercased())
@@ -621,7 +649,7 @@ struct ProfileAvatarView: View {
                     .foregroundStyle(.white)
                     .padding(size * 0.10)
                     .background(Theme.deepGreen, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: DS.hairline))
                     .offset(x: 2, y: 2)
             }
         }

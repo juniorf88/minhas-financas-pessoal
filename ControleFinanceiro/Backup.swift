@@ -125,14 +125,12 @@ enum BackupService {
         return try encoder.encode(backup)
     }
 
-    /// Substitui TODOS os dados atuais pelos do backup.
+    /// Apaga TODOS os dados financeiros (contas, cartões,
+    /// lançamentos, fixas, pagamentos, investimentos e dívidas).
+    /// Login, PIN e preferências ficam fora do SwiftData e não
+    /// são tocados.
     @MainActor
-    static func restore(data: Data, context: ModelContext) throws -> BackupData {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let backup = try decoder.decode(BackupData.self, from: data)
-
-        // Apaga tudo
+    static func deleteAll(context: ModelContext) throws {
         for item in try context.fetch(FetchDescriptor<Account>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<FinanceTransaction>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<FixedBill>()) { context.delete(item) }
@@ -141,6 +139,17 @@ enum BackupService {
         for item in try context.fetch(FetchDescriptor<CardPurchase>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<Investment>()) { context.delete(item) }
         for item in try context.fetch(FetchDescriptor<Loan>()) { context.delete(item) }
+        try context.save()
+    }
+
+    /// Substitui TODOS os dados atuais pelos do backup.
+    @MainActor
+    static func restore(data: Data, context: ModelContext) throws -> BackupData {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let backup = try decoder.decode(BackupData.self, from: data)
+
+        try deleteAll(context: context)
 
         // Recria preservando os IDs (relações por UUID continuam válidas)
         for dto in backup.accounts {
