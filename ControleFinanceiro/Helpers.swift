@@ -570,6 +570,55 @@ enum Calc {
 // JPEG e guardada localmente (@AppStorage com Data). Sem upload:
 // nada sai do aparelho. Remover volta para a inicial do nome.
 
+/// Conversão da foto de perfil, compartilhada entre o avatar das
+/// Configurações/sidebar e a escolha de foto nas Boas-vindas.
+enum ProfilePhoto {
+    static func image(from data: Data) -> Image? {
+        #if os(iOS)
+        guard let uiImage = UIImage(data: data) else { return nil }
+        return Image(uiImage: uiImage)
+        #elseif os(macOS)
+        guard let nsImage = NSImage(data: data) else { return nil }
+        return Image(nsImage: nsImage)
+        #else
+        return nil
+        #endif
+    }
+
+    /// Redimensiona para no máximo 512px e devolve JPEG local.
+    static func resizedJPEG(from data: Data) -> Data? {
+        #if os(iOS)
+        guard let source = UIImage(data: data) else { return nil }
+        let maxSide: CGFloat = 512
+        let scale = min(1, maxSide / max(source.size.width, source.size.height))
+        let target = CGSize(width: source.size.width * scale,
+                            height: source.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: target)
+        let resized = renderer.image { _ in
+            source.draw(in: CGRect(origin: .zero, size: target))
+        }
+        return resized.jpegData(compressionQuality: 0.82)
+        #elseif os(macOS)
+        guard let source = NSImage(data: data) else { return nil }
+        let maxSide: CGFloat = 512
+        let scale = min(1, maxSide / max(source.size.width, source.size.height))
+        let target = NSSize(width: source.size.width * scale,
+                            height: source.size.height * scale)
+        let resized = NSImage(size: target)
+        resized.lockFocus()
+        source.draw(in: NSRect(origin: .zero, size: target),
+                    from: .zero, operation: .copy, fraction: 1)
+        resized.unlockFocus()
+        guard let tiff = resized.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(
+            using: .jpeg, properties: [.compressionFactor: 0.82])
+        #else
+        return nil
+        #endif
+    }
+}
+
 struct ProfileAvatarView: View {
     var size: CGFloat = 48
     @AppStorage("userName") private var userName = ""
@@ -630,7 +679,7 @@ struct ProfileAvatarView: View {
 
     @ViewBuilder
     private var avatarImage: some View {
-        if let avatarPhotoData, let image = platformImage(from: avatarPhotoData) {
+        if let avatarPhotoData, let image = ProfilePhoto.image(from: avatarPhotoData) {
             image
                 .resizable()
                 .scaledToFill()
@@ -655,47 +704,7 @@ struct ProfileAvatarView: View {
         }
     }
 
-    private func platformImage(from data: Data) -> Image? {
-        #if os(iOS)
-        guard let uiImage = UIImage(data: data) else { return nil }
-        return Image(uiImage: uiImage)
-        #elseif os(macOS)
-        guard let nsImage = NSImage(data: data) else { return nil }
-        return Image(nsImage: nsImage)
-        #else
-        return nil
-        #endif
-    }
-
-    /// Redimensiona para no máximo 512px e salva como JPEG local.
     private func savePhoto(_ data: Data) {
-        #if os(iOS)
-        guard let source = UIImage(data: data) else { return }
-        let maxSide: CGFloat = 512
-        let scale = min(1, maxSide / max(source.size.width, source.size.height))
-        let target = CGSize(width: source.size.width * scale,
-                            height: source.size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: target)
-        let resized = renderer.image { _ in
-            source.draw(in: CGRect(origin: .zero, size: target))
-        }
-        avatarPhotoData = resized.jpegData(compressionQuality: 0.82)
-        #elseif os(macOS)
-        guard let source = NSImage(data: data) else { return }
-        let maxSide: CGFloat = 512
-        let scale = min(1, maxSide / max(source.size.width, source.size.height))
-        let target = NSSize(width: source.size.width * scale,
-                            height: source.size.height * scale)
-        let resized = NSImage(size: target)
-        resized.lockFocus()
-        source.draw(in: NSRect(origin: .zero, size: target),
-                    from: .zero, operation: .copy, fraction: 1)
-        resized.unlockFocus()
-        if let tiff = resized.tiffRepresentation,
-           let bitmap = NSBitmapImageRep(data: tiff) {
-            avatarPhotoData = bitmap.representation(
-                using: .jpeg, properties: [.compressionFactor: 0.82])
-        }
-        #endif
+        avatarPhotoData = ProfilePhoto.resizedJPEG(from: data)
     }
 }

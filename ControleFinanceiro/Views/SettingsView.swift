@@ -20,6 +20,7 @@ struct SettingsView: View {
     @State private var showingPINSetup = false
     @State private var hasPIN = AppLock.hasPIN
     @State private var showingWipeConfirm = false
+    @State private var showingWelcomePreview = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -100,6 +101,16 @@ struct SettingsView: View {
                 hasPIN = AppLock.hasPIN
             }
         }
+        .sheet(isPresented: $showingWelcomePreview) {
+            // Prévia isolada: nome e foto digitados ali vivem só em
+            // @State da WelcomeView e nunca gravam no cadastro real.
+            WelcomeView(isPreview: true) {
+                showingWelcomePreview = false
+            }
+            #if os(macOS)
+            .frame(minWidth: 760, minHeight: 640)
+            #endif
+        }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 620)
         #endif
@@ -133,6 +144,12 @@ struct SettingsView: View {
             }
             .frame(minHeight: DS.space12)
             .padding(.vertical, DS.space2)
+            Hairline()
+            SettingsButtonRow(icon: "eye.fill",
+                              title: "Ver tela de boas-vindas",
+                              value: "Prévia") {
+                showingWelcomePreview = true
+            }
         }
     }
 

@@ -16,6 +16,8 @@ App nativo de finanças pessoais para iOS, iPadOS e macOS, feito em SwiftUI e Sw
 - Backup em arquivo JSON no Google Drive ou OneDrive
 - Tema claro e escuro, com troca em um toque
 
+Correções da v1.0 (30/12/2026): tela de boas-vindas e login redesenhados no padrão visual do app nas três plataformas, foto opcional no primeiro acesso, prévia do primeiro acesso em Configurações e ícones completos para iOS, iPadOS e macOS.
+
 ## Como instalar no Mac
 
 1. Baixe o arquivo `.dmg` desta Release (quando publicado; o código-fonte já está neste repositório)

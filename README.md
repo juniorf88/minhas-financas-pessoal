@@ -51,6 +51,9 @@ Primeira versão estável, aprovada em uso real no Mac.
 - Auditoria de design system: escala de espaçamento 4/8, tokens de raio/elevação/estados, cards sólidos e tipografia fechada
 - Extrato do mês com receitas editáveis e excluíveis, e lançamento de conta excluída fora dos totais
 - Excluir todos os dados em Configurações, com confirmação
+- Boas-vindas e login redesenhados no padrão do app (hero em gradiente com a árvore, card sólido, chip de versão), adaptados a iPhone, iPad e Mac
+- Boas-vindas com nome e foto opcional; prévia segura em Configurações → Perfil → Ver tela de boas-vindas, sem alterar nome, foto, PIN ou dados
+- Ícones completos para iOS, iPadOS e macOS (todos os tamanhos no catálogo, mais AppIcon.icns para o Dock do Mac)
 - Correções de alinhamento da grade e de compilação
 
 ### 30/12/2026 — Redesign visual
