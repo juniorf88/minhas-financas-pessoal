@@ -24,6 +24,24 @@ Ele nasceu de uma necessidade real: sair das planilhas sem entregar os dados fin
 
 A interface segue o **Liquid Glass** da Apple, com materiais translúcidos nas barras e botões, e um sistema de cores próprio: verde vivo sobre grafite, consistente nos temas claro e escuro — o escuro usa preto profundo com cards em grafite e textos de alto contraste, e o botão de tema alterna claro/escuro com um toque (a opção de seguir o sistema fica nas Configurações).
 
+## 🖼 Telas do app
+
+Prints reais do app no macOS. O GIF alterna as sete telas no tema escuro, com valores ocultos; os prints mostram o tema claro, com valores de demonstração.
+
+![GIF real do Controle Financeiro no macOS no tema escuro, com valores ocultos, alternando as sete telas do app](docs/demo-real.gif)
+
+| Visão geral | Contas |
+| --- | --- |
+| ![Visão geral no tema claro](docs/print-visao-geral-claro.jpg) | ![Contas no tema claro](docs/print-contas-claro.jpg) |
+| **Cartões** | **Despesas** |
+| ![Cartões no tema claro](docs/print-cartoes-claro.jpg) | ![Despesas no tema claro](docs/print-despesas-claro.jpg) |
+| **Contas fixas** | **Investimentos** |
+| ![Contas fixas no tema claro](docs/print-fixas-claro.jpg) | ![Investimentos no tema claro](docs/print-investimentos-claro.jpg) |
+| **Empréstimos** | |
+| ![Empréstimos no tema claro](docs/print-dividas-claro.jpg) | |
+
+As mesmas sete telas no tema escuro, com valores ocultos, estão em `docs/print-*-escuro.jpg`.
+
 ## ✨ Funcionalidades
 
 | Área | O que faz |
@@ -188,7 +206,7 @@ ControleFinanceiro/
 
 ## 🗺 Roadmap
 
-- [ ] Screenshots e GIF de demonstração neste README
+- [x] Screenshots e GIF de demonstração neste README
 - [ ] Testes unitários dos cálculos financeiros
 - [ ] Widget de pendências do mês
 - [ ] Notificações de vencimento
