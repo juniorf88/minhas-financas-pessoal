@@ -3,13 +3,17 @@ import SwiftData
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    /// true dentro do painel lateral do iPad/Mac: só as opções
+    /// roláveis, sem cabeçalho nem fundo próprios — título,
+    /// botão de fechar e `Theme.screenBackground` são do
+    /// painel. false é o modo folha do iPhone, com cabeçalho
+    /// e fechar próprios.
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @AppStorage("userName") private var userName = ""
     @AppStorage("lockEnabled") private var lockEnabled = false
     @AppStorage("useBiometrics") private var useBiometrics = true
-    @AppStorage("hideValues") private var hideValues = false
-    @AppStorage("appearance") private var appearance = "system"
 
     @State private var showingExport = false
     @State private var exportDocument: BackupDocument?
@@ -21,38 +25,16 @@ struct SettingsView: View {
     @State private var hasPIN = AppLock.hasPIN
     @State private var showingWipeConfirm = false
     @State private var showingWelcomePreview = false
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(title: "Configurações") { dismiss() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: DS.space6) {
-                    profileSection
-                    appearanceSection
-                    accessSection
-                    backupSection
-                    dataSection
-                    if let message {
-                        HStack(spacing: DS.space3) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(DS.iconFont)
-                                .foregroundStyle(Theme.accentText)
-                                .accessibilityHidden(true)
-                            Text(message)
-                                .font(DS.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .appCard()
-                    }
-                }
-                .padding(.horizontal, DS.space6)
-                .padding(.top, DS.space2)
-                .padding(.bottom, DS.space8)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
+        Group {
+            if embedded {
+                embeddedBody
+            } else {
+                sheetBody
             }
         }
-        .appBackground()
         .fileExporter(isPresented: $showingExport,
                       document: exportDocument,
                       contentType: .json,
@@ -80,21 +62,30 @@ struct SettingsView: View {
                 message = "Falha na importação: \(error.localizedDescription)"
             }
         }
-        .confirmationDialog("Substituir os dados atuais?",
-                            isPresented: $showingImportConfirm,
-                            titleVisibility: .visible) {
-            Button("Substituir", role: .destructive) { importBackup() }
-            Button("Cancelar", role: .cancel) { pendingImportData = nil }
-        } message: {
-            Text("Os dados atuais serão apagados e substituídos pelos do arquivo.")
+        .sheet(isPresented: $showingImportConfirm) {
+            ConfirmSheet(
+                title: "Substituir os dados atuais?",
+                message: "Os dados atuais serão apagados e substituídos pelos do arquivo.",
+                confirmTitle: "Substituir",
+                onConfirm: {
+                    showingImportConfirm = false
+                    importBackup()
+                },
+                onCancel: {
+                    showingImportConfirm = false
+                    pendingImportData = nil
+                })
         }
-        .confirmationDialog("Excluir todos os dados?",
-                            isPresented: $showingWipeConfirm,
-                            titleVisibility: .visible) {
-            Button("Excluir tudo", role: .destructive) { wipeAllData() }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("Apaga contas, cartões, lançamentos, contas fixas, investimentos e dívidas deste aparelho. Login, PIN e preferências continuam. Não há como desfazer — exporte um backup antes se quiser guardar.")
+        .sheet(isPresented: $showingWipeConfirm) {
+            ConfirmSheet(
+                title: "Excluir todos os dados?",
+                message: "Apaga contas, cartões, lançamentos, contas fixas, investimentos e dívidas deste aparelho. Login, PIN e preferências continuam. Não há como desfazer — exporte um backup antes se quiser guardar.",
+                confirmTitle: "Excluir tudo",
+                onConfirm: {
+                    showingWipeConfirm = false
+                    wipeAllData()
+                },
+                onCancel: { showingWipeConfirm = false })
         }
         .sheet(isPresented: $showingPINSetup) {
             PINSetupView {
@@ -107,13 +98,71 @@ struct SettingsView: View {
             WelcomeView(isPreview: true) {
                 showingWelcomePreview = false
             }
+            .sheetSurface()
             #if os(macOS)
             .frame(minWidth: 760, minHeight: 640)
             #endif
         }
         #if os(macOS)
-        .frame(minWidth: 520, minHeight: 620)
+        // Largura mínima só no modo folha: no painel lateral a
+        // largura é a do painel, sem forçar tamanho de popup.
+        .frame(minWidth: embedded ? 0 : 520,
+               minHeight: embedded ? 0 : 620)
         #endif
+    }
+
+    /// Opções dentro do painel lateral, roláveis na largura do
+    /// painel. Sem cabeçalho nem fundo: os dois são do painel.
+    private var embeddedBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.space6) {
+                sections
+            }
+            .padding(.horizontal, DS.space4)
+            .padding(.top, DS.space4)
+            .padding(.bottom, DS.space6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Modo folha do iPhone (sem `embedded`).
+    private var sheetBody: some View {
+        VStack(spacing: 0) {
+            SheetHeader(title: "Configurações",
+                        subtitle: "Perfil, acesso e dados neste aparelho.",
+                        eyebrow: "Ajustes", icon: "gearshape.fill") { dismiss() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.space6) {
+                    sections
+                }
+                .padding(.horizontal, DS.space6)
+                .padding(.top, DS.space2)
+                .padding(.bottom, DS.space8)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .sheetSurface()
+    }
+
+    @ViewBuilder
+    private var sections: some View {
+        profileSection
+        accessSection
+        backupSection
+        dataSection
+        if let message {
+            HStack(spacing: DS.space3) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(DS.iconFont)
+                    .foregroundStyle(Theme.accentText)
+                    .accessibilityHidden(true)
+                Text(message)
+                    .font(DS.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .appCard()
+        }
     }
 
     // MARK: - Seções
@@ -133,43 +182,37 @@ struct SettingsView: View {
             }
             .padding(.vertical, DS.space4)
             Hairline()
-            HStack(spacing: DS.space3) {
-                Text("Nome").itemTitleStyle()
-                Spacer(minLength: DS.space2)
+            VStack(alignment: .leading, spacing: DS.space2) {
+                Text("Nome")
+                    .font(DS.caption.weight(.semibold))
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityHidden(true)
                 TextField("Seu nome", text: $userName)
                     .font(DS.body)
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 220)
+                    .textFieldStyle(.plain)
+                    .focused($nameFocused)
                     .accessibilityLabel("Seu nome")
+                    .padding(.horizontal, DS.space4)
+                    .frame(minHeight: DS.fieldHeight)
+                    .background(Theme.surfaceFill,
+                                in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                     style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DS.radiusM,
+                                         style: .continuous)
+                            .strokeBorder(nameFocused ? Theme.vividGreen
+                                          : Theme.surfaceStroke,
+                                          lineWidth: nameFocused ? DS.focusRing
+                                          : DS.hairline)
+                    )
+                    .animation(.easeInOut(duration: 0.18), value: nameFocused)
             }
-            .frame(minHeight: DS.space12)
-            .padding(.vertical, DS.space2)
+            .padding(.vertical, DS.space3)
             Hairline()
             SettingsButtonRow(icon: "eye.fill",
                               title: "Ver tela de boas-vindas",
                               value: "Prévia") {
                 showingWelcomePreview = true
-            }
-        }
-    }
-
-    private var appearanceSection: some View {
-        SettingsSection(title: "Aparência") {
-            SettingsRow(icon: "circle.lefthalf.filled", title: "Tema") {
-                Picker("Tema", selection: $appearance) {
-                    Text("Sistema").tag("system")
-                    Text("Claro").tag("light")
-                    Text("Escuro").tag("dark")
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .tint(Theme.accentText)
-            }
-            Hairline()
-            SettingsRow(icon: "eye.slash.fill", title: "Ocultar valores") {
-                Toggle("Ocultar valores", isOn: $hideValues)
-                    .labelsHidden()
-                    .tint(Theme.accentText)
             }
         }
     }
@@ -180,7 +223,7 @@ struct SettingsView: View {
             SettingsRow(icon: "lock.fill", title: "Trava ao sair") {
                 Toggle("Trava ao sair", isOn: $lockEnabled)
                     .labelsHidden()
-                    .tint(Theme.accentText)
+                    .tint(Theme.vividGreen)
             }
             if lockEnabled {
                 if let biometry = AppLock.biometryName {
@@ -189,7 +232,7 @@ struct SettingsView: View {
                                 title: "Usar \(biometry)") {
                         Toggle("Usar \(biometry)", isOn: $useBiometrics)
                             .labelsHidden()
-                            .tint(Theme.accentText)
+                            .tint(Theme.vividGreen)
                     }
                 }
                 Hairline()
@@ -281,15 +324,17 @@ struct PINSetupView: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetHeader(title: "Definir PIN",
-                        subtitle: "Mínimo de 4 dígitos") { dismiss() }
+                        subtitle: "Mínimo de 4 dígitos",
+                        eyebrow: "Acesso", icon: "lock.fill",
+                        showsClose: false) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space4) {
-                    VStack(spacing: 0) {
+                    VStack(spacing: DS.space3) {
                         SecureFieldRow(label: "Novo PIN", text: $pin)
-                        Hairline()
                         SecureFieldRow(label: "Repita o PIN", text: $confirmation)
                     }
                     .padding(.horizontal, DS.space6)
+                    .padding(.vertical, DS.space4)
                     .glassCard()
                     if let error {
                         Text(error)
@@ -305,21 +350,14 @@ struct PINSetupView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .appBackground()
+        .sheetSurface()
         .safeAreaInset(edge: .bottom) {
-            Button { save() } label: {
-                Text("Salvar PIN")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
-            }
-            .primaryButton()
-            .padding(.horizontal, DS.space6)
-            .padding(.vertical, DS.space3)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
+            SheetFooter(primaryTitle: "Salvar PIN",
+                        onCancel: { dismiss() },
+                        onPrimary: { save() })
         }
         #if os(macOS)
-        .frame(minWidth: 400, minHeight: 300)
+        .frame(minWidth: 520, minHeight: 480)
         #endif
     }
 
@@ -419,13 +457,13 @@ private struct SettingsButtonRow: View {
             .padding(.vertical, DS.space2)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(value.map { "\(title): \($0)" } ?? title)
     }
 }
 
 /// Tile de ícone: gradiente verde profundo → grafite, símbolo branco
-/// semibold. Destrutivo usa vermelho discreto.
+/// semibold. Destrutivo usa vermelho vivo, só para exclusão.
 private struct IconTile: View {
     let icon: String
     var destructive: Bool = false
@@ -434,7 +472,7 @@ private struct IconTile: View {
         Image(systemName: icon)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(destructive ? Theme.dangerText : Color.white)
-            .frame(width: 32, height: 32)
+            .frame(width: 36, height: 36)
             .background {
                 if destructive {
                     RoundedRectangle(cornerRadius: DS.radiusS, style: .continuous)
@@ -451,22 +489,38 @@ private struct IconTile: View {
 private struct SecureFieldRow: View {
     let label: String
     @Binding var text: String
+    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.space1) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             Text(label)
                 .font(DS.caption.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
+                .accessibilityHidden(true)
             SecureField("••••", text: $text)
                 .font(DS.value)
                 .monospacedDigit()
+                .textFieldStyle(.plain)
+                .focused($focused)
                 .accessibilityLabel(label)
                 #if os(iOS)
                 .keyboardType(.numberPad)
                 #endif
+                .padding(.horizontal, DS.space4)
+                .frame(minHeight: DS.fieldHeight)
+                .background(Theme.surfaceFill,
+                            in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                 style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DS.radiusM,
+                                     style: .continuous)
+                        .strokeBorder(focused ? Theme.vividGreen
+                                      : Theme.surfaceStroke,
+                                      lineWidth: focused ? DS.focusRing
+                                      : DS.hairline)
+                )
+                .animation(.easeInOut(duration: 0.18), value: focused)
         }
-        .frame(minHeight: DS.space12)
-        .padding(.vertical, DS.space3)
     }
 }
 

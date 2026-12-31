@@ -1,11 +1,13 @@
 import SwiftUI
 import SwiftData
 
-/// Cartões de crédito: cada cartão é um card visual no gradiente
-/// profundo → grafite, com fatura dominante e barra fina de uso do
-/// limite. Assinaturas recorrentes geram a cobrança do mês sozinhas.
-/// Compras do cartão agrupadas num card só, hairlines inset.
-/// Sem cartão, a tela fica vazia, só com o botão de adicionar.
+/// Cartões de crédito: saldo das faturas em destaque no topo e cada
+/// cartão como card visual no gradiente profundo → grafite, com
+/// fatura dominante e barra fina de uso do limite. Assinaturas e
+/// compras num quadro só, com aba segmentada. Assinaturas
+/// recorrentes geram a cobrança do mês sozinhas.
+/// Sem cartão, só o estado vazio; o botão de adicionar fica no
+/// cabeçalho, como nas outras telas.
 struct CardView: View {
     @AppStorage("hideValues") private var hideValues = false
     @Environment(\.modelContext) private var context
@@ -23,8 +25,19 @@ struct CardView: View {
     @State private var showingNewSubscription = false
     @State private var editingSubscription: CardSubscription?
     @State private var deletingSubscription: CardSubscription?
+    @State private var listTab: CardListTab = .assinaturas
+
+    /// Aba do quadro único de assinaturas e compras.
+    private enum CardListTab: Hashable {
+        case assinaturas
+        case compras
+    }
 
     private var totalInvoice: Double { Calc.currentInvoice(purchases: purchases) }
+    private var totalLimit: Double { cards.reduce(0) { $0 + $1.limit } }
+    private var totalAvailable: Double {
+        totalLimit - Calc.cardCommitted(purchases: purchases)
+    }
 
     /// Total mensal das assinaturas ativas (pausada/encerrada fora).
     private var subscriptionsMonthlyTotal: Double {
@@ -33,125 +46,94 @@ struct CardView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DS.space4) {
-                if cards.isEmpty && purchases.isEmpty {
-                    ScreenHeader(title: "Cartões")
-                    EmptyStateView(icon: "creditcard",
-                                   title: "Nenhum cartão ainda",
-                                   message: "Banco, limite e vencimento. Fechamento é opcional.")
-                    Button { showingNew = true } label: {
-                        Label("Adicionar cartão", systemImage: "plus")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .primaryButton()
-                } else {
-                    ScreenHeader(title: "Cartões",
-                                 subtitle: "Faturas do mês: \(money(totalInvoice, hidden: hideValues))") {
-                        Button { showingNew = true } label: {
-                            Label("Adicionar", systemImage: "plus")
-                        }
-                        .primaryButton()
-                        .accessibilityLabel("Adicionar cartão")
-                    }
+        ScreenScaffold {
+            ScreenHeader(title: "Cartões", eyebrow: "Faturas",
+                         subtitle: "Limites, faturas e assinaturas.") {
+                Button { showingNew = true } label: {
+                    Label("Adicionar", systemImage: "plus")
+                }
+                .primaryButton()
+                .accessibilityLabel("Adicionar cartão")
+            }
 
-                    if !cards.isEmpty {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320),
-                                                     spacing: DS.space4)],
-                                  spacing: DS.space4) {
-                            ForEach(cards) { card in
-                                cardCard(card)
-                            }
-                        }
-                    }
+            if cards.isEmpty && purchases.isEmpty {
+                EmptyStateView(icon: "creditcard",
+                               title: "Nenhum cartão ainda",
+                               message: "Banco, limite e vencimento. Fechamento é opcional.")
+            } else {
+                BalanceHeroCard(
+                    eyebrow: "Faturas do mês",
+                    value: totalInvoice,
+                    hidden: hideValues,
+                    caption: cards.count == 1 ? "1 cartão"
+                        : "\(cards.count) cartões",
+                    metrics: [
+                        (label: "Assinaturas/mês",
+                         value: money(subscriptionsMonthlyTotal,
+                                      hidden: hideValues)),
+                        (label: "Limite total",
+                         value: money(totalLimit, hidden: hideValues)),
+                        (label: "Disponível",
+                         value: money(totalAvailable, hidden: hideValues))
+                    ])
 
-                    CardHeader(title: "Assinaturas", icon: "arrow.triangle.2.circlepath",
-                               subtitle: subscriptions.isEmpty ? nil
-                                   : "Total mensal: \(money(subscriptionsMonthlyTotal, hidden: hideValues))") {
-                        Button { showingNewSubscription = true } label: {
-                            Label("Adicionar", systemImage: "plus")
+                if !cards.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320),
+                                                 spacing: DS.space4)],
+                              spacing: DS.space4) {
+                        ForEach(cards) { card in
+                            cardCard(card)
                         }
-                        .tertiaryButton()
-                        .accessibilityLabel("Adicionar assinatura")
-                        .disabled(cards.isEmpty)
-                    }
-
-                    if subscriptions.isEmpty {
-                        HStack(spacing: DS.space3) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(DS.iconFont)
-                                .foregroundStyle(Theme.accentText)
-                                .frame(width: DS.iconTileSize, height: DS.iconTileSize)
-                                .background(Theme.accentText.opacity(0.14),
-                                            in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: DS.space1) {
-                                Text("Nenhuma assinatura")
-                                    .itemTitleStyle()
-                                Text("Netflix, Spotify e afins entram na fatura todo mês, sem lançamento manual.")
-                                    .captionStyle()
-                            }
-                            Spacer(minLength: DS.space2)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .appCard()
-                    } else {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(subscriptions.enumerated()),
-                                    id: \.element.id) { index, subscription in
-                                subscriptionRow(subscription)
-                                if index < subscriptions.count - 1 {
-                                    Rectangle()
-                                        .fill(Theme.surfaceStroke)
-                                        .frame(height: DS.hairline)
-                                        .padding(.leading, DS.iconTileSize + DS.space3)
-                                        .accessibilityHidden(true)
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .appCard()
-                    }
-
-                    CardHeader(title: "Compras do cartão", icon: "creditcard.fill") {
-                        Button { showingNewPurchase = true } label: {
-                            Label("Adicionar", systemImage: "plus")
-                        }
-                        .tertiaryButton()
-                        .accessibilityLabel("Adicionar compra")
-                        .disabled(cards.isEmpty)
-                    }
-
-                    if purchases.isEmpty {
-                        EmptyStateView(icon: "creditcard",
-                                       title: "Nenhuma compra no cartão",
-                                       message: "Parcelas e assinaturas mês a mês, por cartão.")
-                    } else {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(purchases.enumerated()),
-                                    id: \.element.id) { index, purchase in
-                                purchaseRow(purchase)
-                                if index < purchases.count - 1 {
-                                    Rectangle()
-                                        .fill(Theme.surfaceStroke)
-                                        .frame(height: DS.hairline)
-                                        .padding(.leading, DS.iconTileSize + DS.space3)
-                                        .accessibilityHidden(true)
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .appCard()
                     }
                 }
+
+                // Quadro único: assinaturas e compras no mesmo
+                // card, com aba segmentada e um só botão de
+                // adicionar, conforme a aba ativa.
+                VStack(alignment: .leading, spacing: DS.space4) {
+                    CardHeader(
+                        title: "Assinaturas e compras",
+                        icon: listTab == .assinaturas
+                            ? "arrow.triangle.2.circlepath"
+                            : "creditcard.fill",
+                        subtitle: listTab == .assinaturas
+                            ? (subscriptions.isEmpty ? nil
+                               : "Total mensal: \(money(subscriptionsMonthlyTotal, hidden: hideValues))")
+                            : (purchases.isEmpty ? nil
+                               : purchases.count == 1 ? "1 compra"
+                               : "\(purchases.count) compras")) {
+                        Button {
+                            if listTab == .assinaturas {
+                                showingNewSubscription = true
+                            } else {
+                                showingNewPurchase = true
+                            }
+                        } label: {
+                            Label("Adicionar", systemImage: "plus")
+                        }
+                        .tertiaryButton()
+                        .accessibilityLabel(listTab == .assinaturas
+                                            ? "Adicionar assinatura"
+                                            : "Adicionar compra")
+                        .disabled(cards.isEmpty)
+                    }
+
+                    AppSegmentedControl(
+                        selection: $listTab,
+                        options: [(.assinaturas, "Assinaturas"),
+                                  (.compras, "Compras")])
+
+                    if listTab == .assinaturas {
+                        subscriptionsContent
+                    } else {
+                        purchasesContent
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .appCard()
+                .animation(.easeInOut(duration: 0.18), value: listTab)
             }
-            .padding(DS.space4)
-            .frame(maxWidth: 1120)
-            .frame(maxWidth: .infinity)
         }
-        .appBackground()
-        .navigationTitle("Cartões")
-        .toolbar { AppToolbar() }
         .sheet(isPresented: $showingNew) { CardFormView(card: nil) }
         .sheet(item: $editing) { card in CardFormView(card: card) }
         .sheet(item: $paying) { card in
@@ -171,45 +153,115 @@ struct CardView: View {
         .sheet(item: $editingSubscription) { subscription in
             SubscriptionFormView(subscription: subscription, cards: cards)
         }
-        .confirmationDialog(
-            "Excluir a assinatura \(deletingSubscription?.name ?? "")?",
-            isPresented: Binding(get: { deletingSubscription != nil },
-                                 set: { if !$0 { deletingSubscription = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Excluir assinatura", role: .destructive) {
-                if let deletingSubscription {
-                    context.delete(deletingSubscription)
-                }
-                deletingSubscription = nil
-            }
-            if let deletingSubscription,
-               !futureCharges(of: deletingSubscription).isEmpty {
-                Button("Excluir assinatura e cobranças futuras", role: .destructive) {
-                    for charge in futureCharges(of: deletingSubscription) {
-                        SubscriptionService.deleteCharge(charge, context: context)
+        .sheet(item: $deletingSubscription) { subscription in
+            ConfirmSheet(
+                title: "Excluir a assinatura \(subscription.name)?",
+                message: "Cobranças já geradas ficam no histórico, salvo se você excluir as futuras também.",
+                confirmTitle: "Excluir assinatura",
+                extraTitle: futureCharges(of: subscription).isEmpty
+                    ? nil : "Excluir assinatura e cobranças futuras",
+                onConfirm: {
+                    context.delete(subscription)
+                    deletingSubscription = nil
+                },
+                onExtra: {
+                    for charge in futureCharges(of: subscription) {
+                        SubscriptionService.deleteCharge(charge,
+                                                        context: context)
                     }
-                    context.delete(deletingSubscription)
-                    self.deletingSubscription = nil
+                    context.delete(subscription)
+                    deletingSubscription = nil
+                },
+                onCancel: { deletingSubscription = nil })
+        }
+        .sheet(item: $deleting) { card in
+            ConfirmSheet(
+                title: "Excluir o cartão \(card.name)?",
+                message: deleteMessage(for: card),
+                confirmTitle: "Excluir cartão",
+                onConfirm: {
+                    delete(card)
+                    deleting = nil
+                },
+                onCancel: { deleting = nil })
+        }
+    }
+
+    // MARK: - Conteúdo do quadro único
+
+    @ViewBuilder
+    private var subscriptionsContent: some View {
+        if subscriptions.isEmpty {
+            HStack(spacing: DS.space3) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(DS.iconFont)
+                    .foregroundStyle(Theme.accentText)
+                    .frame(width: DS.iconTileSize, height: DS.iconTileSize)
+                    .background(Theme.accentText.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: DS.space1) {
+                    Text("Nenhuma assinatura")
+                        .itemTitleStyle()
+                    Text("Netflix, Spotify e afins entram na fatura todo mês, sem lançamento manual.")
+                        .captionStyle()
+                }
+                Spacer(minLength: DS.space2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(subscriptions.enumerated()),
+                        id: \.element.id) { index, subscription in
+                    subscriptionRow(subscription)
+                    if index < subscriptions.count - 1 {
+                        Rectangle()
+                            .fill(Theme.surfaceStroke)
+                            .frame(height: DS.hairline)
+                            .padding(.leading, DS.iconTileSize + DS.space3)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
-            Button("Cancelar", role: .cancel) { deletingSubscription = nil }
-        } message: {
-            Text("Cobranças já geradas ficam no histórico, salvo se você excluir as futuras também.")
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .confirmationDialog(
-            "Excluir o cartão \(deleting?.name ?? "")?",
-            isPresented: Binding(get: { deleting != nil },
-                                 set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Excluir cartão", role: .destructive) {
-                if let deleting { delete(deleting) }
-                deleting = nil
+    }
+
+    @ViewBuilder
+    private var purchasesContent: some View {
+        if purchases.isEmpty {
+            HStack(spacing: DS.space3) {
+                Image(systemName: "creditcard")
+                    .font(DS.iconFont)
+                    .foregroundStyle(Theme.accentText)
+                    .frame(width: DS.iconTileSize, height: DS.iconTileSize)
+                    .background(Theme.accentText.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: DS.space1) {
+                    Text("Nenhuma compra no cartão")
+                        .itemTitleStyle()
+                    Text("Parcelas e assinaturas mês a mês, por cartão.")
+                        .captionStyle()
+                }
+                Spacer(minLength: DS.space2)
             }
-            Button("Cancelar", role: .cancel) { deleting = nil }
-        } message: {
-            Text(deleteMessage)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(purchases.enumerated()),
+                        id: \.element.id) { index, purchase in
+                    purchaseRow(purchase)
+                    if index < purchases.count - 1 {
+                        Rectangle()
+                            .fill(Theme.surfaceStroke)
+                            .frame(height: DS.hairline)
+                            .padding(.leading, DS.iconTileSize + DS.space3)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -259,8 +311,7 @@ struct CardView: View {
         }
     }
 
-    private var deleteMessage: String {
-        guard let deleting else { return "" }
+    private func deleteMessage(for deleting: CardConfig) -> String {
         let linked = purchases(of: deleting).count
         let subs = subscriptions.filter { $0.cardID == deleting.id }.count
         var parts: [String] = []
@@ -320,15 +371,12 @@ struct CardView: View {
                             .iconActionStyle()
                             .foregroundStyle(Color.white.opacity(0.85))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("Editar cartão \(card.name)")
-                    Button { deleting = card } label: {
-                        Image(systemName: "trash")
-                            .iconActionStyle()
-                            .foregroundStyle(Color.white.opacity(0.85))
+                    TrashDeleteButton(
+                        label: "Excluir cartão \(card.name)") {
+                        deleting = card
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Excluir cartão \(card.name)")
                 }
             }
 
@@ -353,7 +401,7 @@ struct CardView: View {
                         .font(DS.value)
                         .monospacedDigit()
                         .foregroundStyle(available < 0 && !hideValues
-                                         ? Color(red: 1.0, green: 0.62, blue: 0.58)
+                                         ? Theme.dangerText
                                          : Color.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
@@ -364,18 +412,13 @@ struct CardView: View {
             }
 
             VStack(alignment: .leading, spacing: DS.space2) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.18))
-                        Capsule()
-                            .fill(available < 0
-                                  ? Color(red: 1.0, green: 0.62, blue: 0.58)
-                                  : Theme.vividGreen)
-                            .frame(width: geo.size.width * usage)
-                    }
-                }
-                .frame(height: DS.space1)
-                .accessibilityHidden(true)
+                ThinProgressBar(
+                    fraction: usage,
+                    color: available < 0
+                        ? Theme.dangerText
+                        : Theme.vividGreen,
+                    hidden: hideValues, height: DS.space1,
+                    trackColor: Color.white.opacity(0.18))
                 HStack(spacing: DS.space2) {
                     Text("Uso \(usagePercent)%")
                     Spacer(minLength: DS.space2)
@@ -411,7 +454,7 @@ struct CardView: View {
                         .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
                                                        style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .disabled(invoice <= 0)
                 .opacity(invoice <= 0 ? DS.disabledOpacity : 1)
                 .accessibilityLabel("Pagar fatura do cartão \(card.name)")
@@ -488,7 +531,7 @@ struct CardView: View {
                                   ? "pause.circle" : "play.circle")
                                 .iconActionStyle()
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle())
                         .foregroundStyle(Theme.secondaryText)
                         .accessibilityLabel(subscription.isActive
                             ? "Pausar assinatura \(subscription.name)"
@@ -497,15 +540,13 @@ struct CardView: View {
                     Button { editingSubscription = subscription } label: {
                         Image(systemName: "pencil").iconActionStyle()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .foregroundStyle(Theme.secondaryText)
                     .accessibilityLabel("Editar assinatura \(subscription.name)")
-                    Button { deletingSubscription = subscription } label: {
-                        Image(systemName: "trash").iconActionStyle()
+                    TrashDeleteButton(
+                        label: "Excluir assinatura \(subscription.name)") {
+                        deletingSubscription = subscription
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.dangerText)
-                    .accessibilityLabel("Excluir assinatura \(subscription.name)")
                 }
             }
         }
@@ -540,18 +581,11 @@ struct CardView: View {
                 Text(cardName.map { "\(detail) · \($0)" } ?? detail)
                     .captionStyle()
                     .lineLimit(1)
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.surfaceFill)
-                        Capsule().fill(Theme.accentText)
-                            .frame(width: geo.size.width
-                                   * min(Double(purchase.paidInstallments)
-                                         / Double(max(purchase.installments, 1)), 1))
-                    }
-                }
-                .frame(height: DS.space1)
-                .padding(.top, DS.space1)
-                .accessibilityHidden(true)
+                ThinProgressBar(
+                    fraction: Double(purchase.paidInstallments)
+                        / Double(max(purchase.installments, 1)),
+                    color: Theme.accentText, height: DS.space1)
+                    .padding(.top, DS.space1)
             }
             Spacer(minLength: DS.space2)
             VStack(alignment: .trailing, spacing: 0) {
@@ -576,23 +610,19 @@ struct CardView: View {
                     } label: {
                         Image(systemName: "pencil").iconActionStyle()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .foregroundStyle(Theme.secondaryText)
                     .accessibilityLabel(purchase.isSubscriptionCharge
                         ? "Editar assinatura \(purchase.desc)"
                         : "Editar compra \(purchase.desc)")
-                    Button {
+                    TrashDeleteButton(
+                        label: "Excluir compra \(purchase.desc)") {
                         if purchase.isSubscriptionCharge {
                             SubscriptionService.deleteCharge(purchase, context: context)
                         } else {
                             context.delete(purchase)
                         }
-                    } label: {
-                        Image(systemName: "trash").iconActionStyle()
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.dangerText)
-                    .accessibilityLabel("Excluir compra \(purchase.desc)")
                 }
             }
         }
@@ -649,7 +679,7 @@ struct CardFormView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
+        VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
@@ -663,21 +693,18 @@ struct CardFormView: View {
                     closingField
                 }
                 .appCard()
+                .padding(.horizontal, DS.space6)
+                .padding(.bottom, DS.space6)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
             footerButtons
         }
-        .padding(DS.space6)
-        .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .appBackground()
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(DS.space6)
-        #endif
+        .sheetSurface()
         #if os(macOS)
-        .frame(minWidth: 460, minHeight: 720)
+        .frame(minWidth: 520, minHeight: 760)
         #endif
         .onAppear(perform: loadValues)
         .task {
@@ -687,25 +714,13 @@ struct CardFormView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: DS.space4) {
-            InstitutionBadge(name: trimmedName, type: .corrente, size: 52)
-            VStack(alignment: .leading, spacing: DS.space1) {
-                Text(card == nil ? "Adicionar cartão" : "Editar cartão")
-                    .screenTitleStyle()
-                Text(trimmedName.isEmpty ? format.rawValue : "\(format.rawValue) · \(trimmedName)")
-                    .secondaryStyle()
-                    .lineLimit(1)
-            }
-            Spacer(minLength: DS.space2)
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .iconActionStyle()
-                    .background(Theme.surfaceFill, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.secondaryText)
-            .accessibilityLabel("Cancelar")
-        }
+        SheetHeader(title: card == nil ? "Adicionar cartão" : "Editar cartão",
+                    subtitle: trimmedName.isEmpty ? format.rawValue
+                        : "\(format.rawValue) · \(trimmedName)",
+                    eyebrow: "Cartões",
+                    leading: AnyView(InstitutionBadge(
+                        name: trimmedName, type: .corrente, size: 52)),
+                    showsClose: false) { dismiss() }
     }
 
     private var nameField: some View {
@@ -727,7 +742,7 @@ struct CardFormView: View {
                                    height: DS.iconButtonSize)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("Limpar nome")
                 }
             }
@@ -764,13 +779,13 @@ struct CardFormView: View {
                     .font(DS.iconFont)
                     .opacity(selected ? 1 : 0.35)
             }
-            .foregroundStyle(selected ? Color.white : Color.primary)
+            .foregroundStyle(selected ? Theme.graphite : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 56)
             .background {
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .fill(selected
-                          ? AnyShapeStyle(Theme.mainGradient)
+                          ? AnyShapeStyle(Theme.vividGreen)
                           : AnyShapeStyle(Theme.surfaceFill))
             }
             .overlay(
@@ -780,7 +795,7 @@ struct CardFormView: View {
             .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
                                            style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Cartão \(option.rawValue.lowercased())")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
@@ -808,7 +823,7 @@ struct CardFormView: View {
                 .font(DS.chip)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .foregroundStyle(selected ? Color.white : Color.primary)
+                .foregroundStyle(selected ? Theme.graphite : Color.primary)
                 .shadow(color: selected ? Color.black.opacity(0.25) : .clear,
                         radius: 1, y: 0.5)
                 .padding(.horizontal, DS.space1)
@@ -826,7 +841,7 @@ struct CardFormView: View {
                 )
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Bandeira \(option.rawValue)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
@@ -922,7 +937,7 @@ struct CardFormView: View {
                 Spacer(minLength: DS.space2)
                 Toggle("Sei o dia de fechamento", isOn: $hasClosingDay)
                     .labelsHidden()
-                    .tint(Theme.accentText)
+                    .tint(Theme.vividGreen)
                     .accessibilityLabel("Sei o dia de fechamento")
             }
             .frame(minHeight: DS.buttonHeight)
@@ -942,17 +957,11 @@ struct CardFormView: View {
     }
 
     private var footerButtons: some View {
-        VStack(spacing: DS.space2) {
-            Button { save() } label: {
-                Text(card == nil ? "Adicionar cartão" : "Salvar alterações")
-                    .frame(maxWidth: .infinity)
-            }
-            .primaryButton()
-            .disabled(!canSave)
-            Button("Cancelar") { dismiss() }
-                .tertiaryButton()
-                .frame(maxWidth: .infinity)
-        }
+        SheetFooter(primaryTitle: card == nil ? "Adicionar cartão"
+                        : "Salvar alterações",
+                    primaryDisabled: !canSave,
+                    onCancel: { dismiss() },
+                    onPrimary: { save() })
     }
 
     private func fieldLabel(_ text: String) -> some View {
@@ -967,7 +976,7 @@ struct CardFormView: View {
 
     private func fieldBorder(isFocused: Bool) -> some View {
         RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
-            .strokeBorder(isFocused ? Theme.accentText : Theme.surfaceStroke,
+            .strokeBorder(isFocused ? Theme.vividGreen : Theme.surfaceStroke,
                           lineWidth: isFocused ? DS.focusRing : DS.hairline)
     }
 
@@ -1056,7 +1065,7 @@ struct CardPurchaseFormView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
+        VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
@@ -1068,21 +1077,18 @@ struct CardPurchaseFormView: View {
                     summaryRow
                 }
                 .appCard()
+                .padding(.horizontal, DS.space6)
+                .padding(.bottom, DS.space6)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
             footerButtons
         }
-        .padding(DS.space6)
-        .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .appBackground()
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(DS.space6)
-        #endif
+        .sheetSurface()
         #if os(macOS)
-        .frame(minWidth: 460, minHeight: 680)
+        .frame(minWidth: 520, minHeight: 720)
         #endif
         .onAppear(perform: loadValues)
         .task {
@@ -1092,24 +1098,12 @@ struct CardPurchaseFormView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: DS.space4) {
-            VStack(alignment: .leading, spacing: DS.space1) {
-                Text(purchase == nil ? "Adicionar compra" : "Editar compra")
-                    .screenTitleStyle()
-                Text(selectedCard.map { "Cartão \($0.name)" } ?? "Compra parcelada")
-                    .secondaryStyle()
-                    .lineLimit(1)
-            }
-            Spacer(minLength: DS.space2)
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .iconActionStyle()
-                    .background(Theme.surfaceFill, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.secondaryText)
-            .accessibilityLabel("Cancelar")
-        }
+        SheetHeader(title: purchase == nil ? "Adicionar compra"
+                        : "Editar compra",
+                    subtitle: selectedCard.map { "Cartão \($0.name)" }
+                        ?? "Compra parcelada",
+                    eyebrow: "Cartões", icon: "bag.fill",
+                    showsClose: false) { dismiss() }
     }
 
     private var descField: some View {
@@ -1134,7 +1128,7 @@ struct CardPurchaseFormView: View {
                                    height: DS.iconButtonSize)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("Limpar descrição")
                 }
             }
@@ -1192,7 +1186,7 @@ struct CardPurchaseFormView: View {
                         .iconActionStyle()
                         .background(Theme.surfaceFill, in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .disabled((parsedInstallments ?? installments) <= 1)
                 .accessibilityLabel("Reduzir parcelas")
 
@@ -1249,7 +1243,7 @@ struct CardPurchaseFormView: View {
                         .iconActionStyle()
                         .background(Theme.surfaceFill, in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .disabled((parsedInstallments ?? installments) >= 48)
                 .accessibilityLabel("Aumentar parcelas")
 
@@ -1329,13 +1323,13 @@ struct CardPurchaseFormView: View {
                                              style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
-                    .strokeBorder(selected ? Theme.accentText : Theme.surfaceStroke,
+                    .strokeBorder(selected ? Theme.vividGreen : Theme.surfaceStroke,
                                   lineWidth: selected ? DS.focusRing : DS.hairline)
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
                                            style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Cartão \(card.name)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
@@ -1371,17 +1365,11 @@ struct CardPurchaseFormView: View {
     }
 
     private var footerButtons: some View {
-        VStack(spacing: DS.space2) {
-            Button { save() } label: {
-                Text(purchase == nil ? "Adicionar compra" : "Salvar alterações")
-                    .frame(maxWidth: .infinity)
-            }
-            .primaryButton()
-            .disabled(!canSave)
-            Button("Cancelar") { dismiss() }
-                .tertiaryButton()
-                .frame(maxWidth: .infinity)
-        }
+        SheetFooter(primaryTitle: purchase == nil ? "Adicionar compra"
+                        : "Salvar alterações",
+                    primaryDisabled: !canSave,
+                    onCancel: { dismiss() },
+                    onPrimary: { save() })
     }
 
     private func fieldLabel(_ text: String) -> some View {
@@ -1396,7 +1384,7 @@ struct CardPurchaseFormView: View {
 
     private func fieldBorder(isFocused: Bool) -> some View {
         RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
-            .strokeBorder(isFocused ? Theme.accentText : Theme.surfaceStroke,
+            .strokeBorder(isFocused ? Theme.vividGreen : Theme.surfaceStroke,
                           lineWidth: isFocused ? DS.focusRing : DS.hairline)
     }
 
@@ -1469,18 +1457,19 @@ struct SubscriptionFormView: View {
         VStack(spacing: 0) {
             SheetHeader(title: subscription == nil
                             ? "Adicionar assinatura" : "Editar assinatura",
-                        subtitle: "Cobrança mensal no cartão") { dismiss() }
+                        subtitle: "Cobrança mensal no cartão",
+                        eyebrow: "Cartões",
+                        icon: "arrow.triangle.2.circlepath",
+                        showsClose: false) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
                     GroupedCard {
                         FieldRow(label: "Nome",
                                  placeholder: "Ex.: Netflix",
                                  text: $name)
-                        Hairline()
                         FieldRow(label: "Valor por mês (R$)",
                                  placeholder: "Ex.: 39,90",
                                  text: $amountText, decimal: true)
-                        Hairline()
                         FormRow(label: "Cartão") {
                             Picker("Cartão", selection: $cardID) {
                                 ForEach(cards) { card in
@@ -1489,9 +1478,10 @@ struct SubscriptionFormView: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.menu)
-                            .tint(Theme.accentText)
+                            // Texto em cor primária legível nos
+                            // dois temas; verde só no acento.
+                            .tint(Color.primary)
                         }
-                        Hairline()
                         FormRow(label: "Categoria") {
                             Picker("Categoria", selection: $category) {
                                 ForEach(expenseCategories, id: \.self) {
@@ -1500,7 +1490,9 @@ struct SubscriptionFormView: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.menu)
-                            .tint(Theme.accentText)
+                            // Texto em cor primária legível nos
+                            // dois temas; verde só no acento.
+                            .tint(Color.primary)
                         }
                     }
 
@@ -1510,23 +1502,18 @@ struct SubscriptionFormView: View {
 
                     GroupedCard {
                         DateField(label: "Início", date: $startDate)
-                            .padding(.vertical, DS.space2)
-                        Hairline()
                         FormRow(label: "Tem data de fim") {
                             Toggle("Tem data de fim", isOn: $hasEndDate)
                                 .labelsHidden()
-                                .tint(Theme.accentText)
+                                .tint(Theme.vividGreen)
                         }
                         if hasEndDate {
-                            Hairline()
-                            DateField(label: "Fim", date: $endDate)
-                                .padding(.vertical, DS.space2)
+                                DateField(label: "Fim", date: $endDate)
                         }
-                        Hairline()
                         FormRow(label: "Ativa") {
                             Toggle("Ativa", isOn: $isActive)
                                 .labelsHidden()
-                                .tint(Theme.accentText)
+                                .tint(Theme.vividGreen)
                         }
                     }
 
@@ -1540,24 +1527,17 @@ struct SubscriptionFormView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .appBackground()
+        .sheetSurface()
         .safeAreaInset(edge: .bottom) {
-            Button { save() } label: {
-                Text(subscription == nil ? "Adicionar assinatura"
-                     : "Salvar alterações")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
-            }
-            .primaryButton()
-            .disabled(!canSave)
-            .padding(.horizontal, DS.space6)
-            .padding(.vertical, DS.space3)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
+            SheetFooter(primaryTitle: subscription == nil
+                            ? "Adicionar assinatura" : "Salvar alterações",
+                        primaryDisabled: !canSave,
+                        onCancel: { dismiss() },
+                        onPrimary: { save() })
         }
         .onAppear { loadValues() }
         #if os(macOS)
-        .frame(minWidth: 440, minHeight: 560)
+        .frame(minWidth: 520, minHeight: 680)
         #endif
     }
 
@@ -1634,7 +1614,7 @@ struct PayInvoiceView: View {
     private var invoice: Double { Calc.currentInvoice(purchases: purchases) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
+        VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
@@ -1643,21 +1623,18 @@ struct PayInvoiceView: View {
                     Text("Uma parcela de cada compra ativa deste cartão sai da conta escolhida.")
                         .captionStyle()
                 }
+                .padding(.horizontal, DS.space6)
+                .padding(.bottom, DS.space6)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
             footerButtons
         }
-        .padding(DS.space6)
-        .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .appBackground()
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(DS.space6)
-        #endif
+        .sheetSurface()
         #if os(macOS)
-        .frame(minWidth: 460, minHeight: 600)
+        .frame(minWidth: 520, minHeight: 640)
         #endif
         .onAppear {
             accountID = accounts.first(where: \.isMain)?.id ?? accounts.first?.id
@@ -1665,25 +1642,12 @@ struct PayInvoiceView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: DS.space4) {
-            InstitutionBadge(name: card.name, type: .corrente, size: 52)
-            VStack(alignment: .leading, spacing: DS.space1) {
-                Text("Pagar fatura")
-                    .screenTitleStyle()
-                Text(card.name)
-                    .secondaryStyle()
-                    .lineLimit(1)
-            }
-            Spacer(minLength: DS.space2)
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .iconActionStyle()
-                    .background(Theme.surfaceFill, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.secondaryText)
-            .accessibilityLabel("Cancelar")
-        }
+        SheetHeader(title: "Pagar fatura",
+                    subtitle: card.name,
+                    eyebrow: "Cartões",
+                    leading: AnyView(InstitutionBadge(
+                        name: card.name, type: .corrente, size: 52)),
+                    showsClose: false) { dismiss() }
     }
 
     private var invoiceCard: some View {
@@ -1768,28 +1732,21 @@ struct PayInvoiceView: View {
                         in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
-                    .strokeBorder(selected ? Theme.accentText : Theme.surfaceStroke,
+                    .strokeBorder(selected ? Theme.vividGreen : Theme.surfaceStroke,
                                   lineWidth: selected ? DS.focusRing : DS.hairline)
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Conta \(name)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private var footerButtons: some View {
-        VStack(spacing: DS.space2) {
-            Button { confirmPayment() } label: {
-                Text("Confirmar pagamento")
-                    .frame(maxWidth: .infinity)
-            }
-            .primaryButton()
-            .disabled(invoice <= 0)
-            Button("Cancelar") { dismiss() }
-                .tertiaryButton()
-                .frame(maxWidth: .infinity)
-        }
+        SheetFooter(primaryTitle: "Confirmar pagamento",
+                    primaryDisabled: invoice <= 0,
+                    onCancel: { dismiss() },
+                    onPrimary: { confirmPayment() })
     }
 
     private func confirmPayment() {

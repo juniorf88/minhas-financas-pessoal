@@ -1,18 +1,36 @@
 import SwiftUI
 import SwiftData
 
-/// Despesas do mês: total e donut em card de destaque, legenda por
+/// Seções da tela unificada de Extrato: lançamentos do mês e
+/// contas fixas no mesmo lugar, com seletor segmentado no topo
+/// (pedido do Junior: um item só na barra lateral e no iPhone).
+enum ExpensesSection: String, CaseIterable, Identifiable {
+    case extrato = "Extrato"
+    case fixas = "Fixas"
+    var id: String { rawValue }
+}
+
+/// Tela unificada Extrato + Fixas. A seção ativa vem por binding
+/// da ContentView: a Visão geral abre direto na seção Fixas pelo
+/// destino antigo `.fixed`, sem item próprio na navegação.
+/// Extrato: total e donut em card de destaque, legenda por
 /// categoria (valor e percentual alinhados), lançamentos recentes
-/// agrupados num card só com hairlines inset.
+/// agrupados num card só com hairlines inset. A ação primária
+/// do cabeçalho muda com a seção: nova transação no Extrato,
+/// nova conta fixa nas Fixas.
 struct ExpensesView: View {
+    @Binding var section: ExpensesSection
     @AppStorage("hideValues") private var hideValues = false
     @AppStorage("expensesDonut3D") private var donut3D = true
     @Environment(\.modelContext) private var context
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Query(sort: \FinanceTransaction.date, order: .reverse) private var transactions: [FinanceTransaction]
     @Query(sort: \Account.createdAt) private var accounts: [Account]
     @Query private var purchases: [CardPurchase]
     @State private var monthOffset = 0
     @State private var editing: FinanceTransaction?
+    @State private var showingNew = false
+    @State private var showingNewFixedBill = false
 
     private var displayedDate: Date {
         Calendar.current.date(byAdding: .month, value: monthOffset, to: Date()) ?? Date()
@@ -37,39 +55,73 @@ struct ExpensesView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DS.space4) {
-                ScreenHeader(title: "Despesas") {
-                    MonthSelector(monthOffset: $monthOffset, text: displayedDate.monthYearText)
-                }
-
-                if monthTransactions.isEmpty {
-                    EmptyStateView(icon: "chart.pie",
-                                   title: "Sem lançamentos neste mês",
-                                   message: "Toque em + para lançar uma despesa ou receita.")
+        ScreenScaffold {
+            ScreenHeader(title: section == .extrato ? "Extrato" : "Contas fixas",
+                         eyebrow: section == .extrato ? "Mês" : "Vencimentos",
+                         subtitle: section == .extrato
+                             ? "Entradas e saídas do mês."
+                             : "Contas de todo mês e pendências.") {
+                if section == .extrato {
+                    Button { showingNew = true } label: {
+                        Label("Nova transação", systemImage: "plus")
+                    }
+                    .primaryButton()
+                    .accessibilityLabel("Nova transação")
                 } else {
-                    if !monthExpenses.isEmpty {
-                        chartCard
+                    Button { showingNewFixedBill = true } label: {
+                        Label("Adicionar", systemImage: "plus")
                     }
-
-                    CardHeader(title: "Extrato do mês", icon: "list.bullet") {
-                        Text(monthTransactions.count == 1
-                             ? "1 lançamento"
-                             : "\(monthTransactions.count) lançamentos")
-                            .captionStyle()
-                    }
-                    groupedList
+                    .primaryButton()
+                    .accessibilityLabel("Adicionar conta fixa")
                 }
             }
-            .padding(DS.space4)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+
+            AppSegmentedControl(
+                selection: $section,
+                options: ExpensesSection.allCases.map { ($0, $0.rawValue) })
+            .accessibilityLabel("Extrato ou contas fixas")
+
+            // Uma seção por vez, sem sobreposição: cada uma
+            // mantém suas ações, folhas e listas próprias.
+            if section == .extrato {
+                statementContent
+                    .transition(.opacity)
+            } else {
+                FixedBillsView(embedded: true,
+                               showingNew: $showingNewFixedBill)
+                    .transition(.opacity)
+            }
         }
-        .appBackground()
-        .navigationTitle("Despesas")
-        .toolbar { AppToolbar() }
+        .animation(.easeInOut(duration: 0.18), value: section)
+        .sheet(isPresented: $showingNew) { TransactionFormView() }
         .sheet(item: $editing) { transaction in
             TransactionFormView(editing: transaction)
+        }
+    }
+
+    // MARK: - Seção Extrato
+
+    private var statementContent: some View {
+        VStack(alignment: .leading, spacing: DS.screenSpacing) {
+            MonthSelector(monthOffset: $monthOffset, text: displayedDate.monthYearText)
+
+            if monthTransactions.isEmpty {
+                EmptyStateView(icon: "chart.pie",
+                               title: "Sem lançamentos neste mês",
+                               message: "Use Nova transação para lançar uma despesa ou receita.")
+            } else {
+                if !monthExpenses.isEmpty {
+                    chartCard
+                }
+
+                CardHeader(title: "Extrato do mês", icon: "list.bullet") {
+                    Text(monthTransactions.count == 1
+                         ? "1 lançamento"
+                         : "\(monthTransactions.count) lançamentos")
+                        .captionStyle()
+                }
+                groupedList
+            }
         }
     }
 
@@ -92,6 +144,8 @@ struct ExpensesView: View {
                 DonutModeToggle(is3D: $donut3D)
             }
 
+            // Tamanho fixo por formato: iPhone empilhado, largo
+            // lado a lado. Nunca muda ao interagir/trocar de mês.
             BudgetDonutView(
                 slices: byCategory.map {
                     DonutSlice(id: $0.category, label: $0.category,
@@ -100,7 +154,10 @@ struct ExpensesView: View {
                 },
                 total: total,
                 hidden: hideValues,
-                is3D: $donut3D
+                is3D: $donut3D,
+                donutSize: sizeClass == .compact ? 152 : 192,
+                legendMinWidth: 220,
+                legendRowHeight: 36
             )
             .padding(.vertical, DS.space2)
         }
@@ -168,13 +225,13 @@ struct ExpensesView: View {
             Button { editing = transaction } label: {
                 Image(systemName: "pencil").iconActionStyle()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
             .foregroundStyle(Theme.secondaryText)
             .accessibilityLabel("Editar lançamento \(transaction.desc)")
             Button { context.delete(transaction) } label: {
                 Image(systemName: "trash").iconActionStyle()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
             .foregroundStyle(Theme.dangerText)
             .accessibilityLabel("Excluir lançamento \(transaction.desc)")
         }

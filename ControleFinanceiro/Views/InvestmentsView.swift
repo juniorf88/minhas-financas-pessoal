@@ -10,6 +10,8 @@ struct InvestmentsView: View {
     @State private var editing: Investment?
     @State private var isRefreshing = false
     @State private var refreshMessage: String?
+    @State private var market: MarketData.Snapshot?
+    @State private var marketLoading = false
 
     private var totalValue: Double { investments.reduce(0) { $0 + $1.currentValue } }
     private var totalInvested: Double { investments.reduce(0) { $0 + $1.investedValue } }
@@ -28,47 +30,236 @@ struct InvestmentsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DS.space6) {
-                ScreenHeader(title: "Investimentos") {
-                    Button { showingNew = true } label: {
-                        Label("Adicionar", systemImage: "plus")
-                    }
-                    .primaryButton()
-                    .accessibilityLabel("Adicionar ativo")
+        ScreenScaffold {
+            ScreenHeader(title: "Investimentos", eyebrow: "Carteira", subtitle: "Ativos e cotações do dia.") {
+                Button { showingNew = true } label: {
+                    Label("Adicionar", systemImage: "plus")
                 }
-
-                if investments.isEmpty {
-                    EmptyStateView(icon: "chart.line.uptrend.xyaxis",
-                                   title: "Carteira vazia",
-                                   message: "Ações, FIIs, renda fixa e Tesouro.")
-                } else {
-                    summaryCard
-                    positionsHeader
-                    if let refreshMessage {
-                        Text(refreshMessage)
-                            .font(DS.caption)
-                            .foregroundStyle(Theme.warningText)
-                    }
-                    positionsCard
-                }
+                .primaryButton()
+                .accessibilityLabel("Adicionar ativo")
             }
-            .padding(.horizontal, DS.space4)
-            .padding(.vertical, DS.space6)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+
+            if investments.isEmpty {
+                EmptyStateView(icon: "chart.line.uptrend.xyaxis",
+                               title: "Carteira vazia",
+                               message: "Ações, FIIs, renda fixa e Tesouro.")
+                marketPanel
+            } else {
+                summaryCard
+                marketPanel
+                positionsHeader
+                if let refreshMessage {
+                    Text(refreshMessage)
+                        .font(DS.caption)
+                        .foregroundStyle(Theme.warningText)
+                }
+                positionsCard
+            }
         }
-        .appBackground()
-        .navigationTitle("Investimentos")
-        .toolbar { AppToolbar() }
         .sheet(isPresented: $showingNew) { InvestmentFormView(investment: nil) }
         .sheet(item: $editing) { investment in InvestmentFormView(investment: investment) }
         .task {
+            // Painel de mercado: cache na hora, busca ao abrir.
+            market = MarketData.cached()
+            await refreshMarket()
             // Atualiza sozinho ao abrir se a cotação tiver mais de 15 min
             if let lastUpdate, Date().timeIntervalSince(lastUpdate) > 15 * 60 {
                 await refreshPrices()
             }
         }
+    }
+
+
+    // MARK: - Painel de mercado (faixa de cotações)
+
+    /// Dólar, Ibovespa, CDI e inflação, como nos canais de notícia
+    /// financeira: valor, seta e variação. Fonte pública sem
+    /// chave, cache do último valor bom; sem cotação, texto
+    /// discreto no lugar — nunca número inventado.
+    private var marketPanel: some View {
+        VStack(alignment: .leading, spacing: DS.space4) {
+            CardHeader(title: "Mercado hoje",
+                       icon: "chart.line.uptrend.xyaxis",
+                       subtitle: marketSubtitle) {
+                Button {
+                    Task { await refreshMarket() }
+                } label: {
+                    Group {
+                        if marketLoading {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(DS.iconFontS)
+                                .foregroundStyle(Theme.accentText)
+                        }
+                    }
+                    .frame(width: 36, height: 36)
+                    .background(Theme.supportAccentFill,
+                                in: RoundedRectangle(cornerRadius: DS.radiusS,
+                                                     style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: DS.radiusS,
+                                                   style: .continuous))
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .disabled(marketLoading)
+                .accessibilityLabel("Atualizar mercado")
+            }
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 168), spacing: DS.space3)],
+                alignment: .leading, spacing: DS.space3
+            ) {
+                marketCell(label: "Dólar", caption: "Comercial",
+                           indicator: market?.dollar,
+                           valueText: { money($0, hidden: false) },
+                           changeSuffix: "%")
+                marketCell(label: "Ibovespa", caption: "Bolsa",
+                           indicator: market?.ibovespa,
+                           valueText: { pointsText($0) },
+                           changeSuffix: "%")
+                marketCell(label: "CDI", caption: "Ao ano",
+                           indicator: market?.cdi,
+                           valueText: { percentValueText($0) },
+                           changeSuffix: " p.p.")
+                marketCell(label: "Inflação", caption: "IPCA em 12 meses",
+                           indicator: market?.inflation,
+                           valueText: { percentValueText($0) },
+                           changeSuffix: " p.p.")
+            }
+        }
+        .appCard()
+    }
+
+    private var marketSubtitle: String {
+        guard let updated = marketUpdatedAt else {
+            return "Dólar, bolsa, CDI e inflação."
+        }
+        return "Atualizado \(updated.formatted(.dateTime.day().month().hour().minute().locale(Locale(identifier: "pt_BR"))))"
+    }
+
+    private var marketUpdatedAt: Date? {
+        [market?.dollar, market?.ibovespa, market?.cdi, market?.inflation]
+            .compactMap { $0?.updatedAt }.max()
+    }
+
+    private func refreshMarket() async {
+        guard !marketLoading else { return }
+        marketLoading = true
+        market = await MarketData.fetch()
+        marketLoading = false
+    }
+
+    private func pointsText(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0))
+            .locale(Locale(identifier: "pt_BR"))) + " pts"
+    }
+
+    private func percentValueText(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(2))
+            .locale(Locale(identifier: "pt_BR"))) + "%"
+    }
+
+    @ViewBuilder
+    private func marketCell(label: String, caption: String,
+                            indicator: MarketData.Indicator?,
+                            valueText: (Double) -> String,
+                            changeSuffix: String) -> some View {
+        VStack(alignment: .leading, spacing: DS.space2) {
+            HStack(alignment: .firstTextBaseline, spacing: DS.space2) {
+                Text(label.uppercased())
+                    .font(DS.caption.weight(.bold))
+                    .tracking(1.2)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text(caption)
+                    .captionStyle()
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Theme.secondaryText)
+
+            if let indicator {
+                Text(valueText(indicator.value))
+                    .font(Font.system(size: 24, weight: .heavy))
+                    .tracking(-0.4)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let change = indicator.change {
+                    let up = change > 0.0001
+                    let down = change < -0.0001
+                    HStack(spacing: DS.space1) {
+                        Image(systemName: up ? "arrow.up.right"
+                              : down ? "arrow.down.right" : "minus")
+                            .font(DS.iconFontS)
+                            .accessibilityHidden(true)
+                        Text(changeText(change, suffix: changeSuffix))
+                            .font(DS.secondary.weight(.semibold))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(up ? Theme.accentText
+                                     : down ? Theme.dangerRed
+                                     : Theme.secondaryText)
+                    .padding(.horizontal, DS.space2)
+                    .frame(minHeight: 26)
+                    .background((up ? Theme.accentText
+                                 : down ? Theme.dangerRed
+                                 : Theme.secondaryText).opacity(0.12),
+                                in: Capsule())
+                } else {
+                    Text("Variação indisponível")
+                        .captionStyle()
+                        .lineLimit(1)
+                        .frame(minHeight: 26)
+                }
+            } else {
+                Text(marketLoading ? "Buscando cotação" : "Sem cotação agora")
+                    .font(Font.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(minHeight: 29, alignment: .leading)
+                Text(caption)
+                    .captionStyle()
+                    .lineLimit(1)
+                    .frame(minHeight: 26)
+            }
+        }
+        .padding(DS.space4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surfaceFill,
+                    in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                         style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+                .strokeBorder(Theme.surfaceStroke, lineWidth: DS.hairline))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(marketAccessibility(
+            label: label, caption: caption, indicator: indicator,
+            valueText: valueText, changeSuffix: changeSuffix))
+    }
+
+    private func changeText(_ change: Double, suffix: String) -> String {
+        let sign = change > 0.0001 ? "+" : ""
+        let number = change.formatted(
+            .number.precision(.fractionLength(2))
+                .locale(Locale(identifier: "pt_BR")))
+        return "\(sign)\(number)\(suffix)"
+    }
+
+    private func marketAccessibility(
+        label: String, caption: String,
+        indicator: MarketData.Indicator?,
+        valueText: (Double) -> String,
+        changeSuffix: String) -> String {
+        guard let indicator else { return "\(label), sem cotação agora" }
+        var text = "\(label), \(caption), \(valueText(indicator.value))"
+        if let change = indicator.change {
+            let direction = change > 0.0001 ? "alta de"
+                : change < -0.0001 ? "queda de" : "estável em"
+            text += ", \(direction) \(changeText(abs(change), suffix: changeSuffix))"
+        }
+        return text
     }
 
     // MARK: - Resumo
@@ -162,9 +353,9 @@ struct InvestmentsView: View {
     private static func typeColor(_ type: String) -> Color {
         switch type {
         case InvestmentType.acao.rawValue: return Theme.deepGreen
-        case InvestmentType.fii.rawValue: return Color(red: 0.25, green: 0.38, blue: 0.55)
-        case InvestmentType.rendaFixa.rawValue: return Color(red: 0.65, green: 0.38, blue: 0.22)
-        case InvestmentType.tesouro.rawValue: return Color(red: 0.15, green: 0.45, blue: 0.42)
+        case InvestmentType.fii.rawValue: return Color(red: 0.145, green: 0.388, blue: 0.922) // #2563EB
+        case InvestmentType.rendaFixa.rawValue: return Color(red: 0.918, green: 0.345, blue: 0.047) // #EA580C
+        case InvestmentType.tesouro.rawValue: return Color(red: 0.031, green: 0.569, blue: 0.698) // #0891B2
         default: return Theme.secondaryText
         }
     }
@@ -201,7 +392,7 @@ struct InvestmentsView: View {
                 .overlay(Circle().strokeBorder(Theme.surfaceStroke, lineWidth: DS.hairline))
                 .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
             .disabled(isRefreshing)
             .accessibilityLabel("Atualizar preços")
         }
@@ -262,7 +453,7 @@ struct InvestmentsView: View {
                     .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel("Editar ativo \(investment.name)")
         }
         .padding(.vertical, DS.space4)
@@ -317,23 +508,24 @@ struct InvestmentFormView: View {
     @State private var searchResults: [YahooFinance.SearchResult] = []
     @State private var isSearching = false
     @State private var searchTask: Task<Void, Never>?
+    /// true depois de a pessoa digitar o preço médio na mão:
+    /// a cotação automática nunca sobrescreve esse valor.
+    @State private var averageEdited = false
+    /// Último preço médio vindo da cotação, para separar digitação
+    /// manual de preenchimento automático.
+    @State private var autoAverageText: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             SheetHeader(title: investment == nil ? "Adicionar ativo" : "Editar ativo",
-                        subtitle: type.rawValue) { dismiss() }
+                        subtitle: type.rawValue,
+                        eyebrow: "Investimentos", icon: "chart.line.uptrend.xyaxis",
+                        showsClose: false) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
-                    GroupedCard {
-                        FormRow(label: "Tipo") {
-                            Picker("Tipo", selection: $type) {
-                                ForEach(InvestmentType.allCases) { Text($0.rawValue).tag($0) }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .tint(Theme.accentText)
-                        }
-                    }
+                    typeSelector
 
                     if type.usesTicker {
                         VStack(alignment: .leading, spacing: DS.space2) {
@@ -341,8 +533,7 @@ struct InvestmentFormView: View {
                             GroupedCard {
                                 searchRow
                                 ForEach(searchResults) { result in
-                                    Hairline()
-                                    searchResultRow(result)
+                                            searchResultRow(result)
                                 }
                             }
                         }
@@ -354,32 +545,18 @@ struct InvestmentFormView: View {
                             FieldRow(label: type.usesTicker ? "Nome da empresa/fundo" : "Nome",
                                      placeholder: type.usesTicker ? "Ex.: Petrobras" : "Ex.: CDB Banco X, Tesouro Renda+",
                                      text: $name)
-                            Hairline()
                             FieldRow(label: "Quantidade", placeholder: "0",
                                      text: $quantityText, decimal: true)
-                            Hairline()
                             FieldRow(label: "Preço médio por unidade (R$)", placeholder: "0,00",
-                                     text: $averageText, decimal: true)
-                            Hairline()
+                                     text: averageBinding, decimal: true)
                             FieldRow(label: "Preço atual (R$)", placeholder: "0,00",
                                      text: $currentText, decimal: true)
                         }
                         if type.usesTicker {
-                            Text("Preço do Yahoo Finance ao selecionar o ativo. Edição manual disponível.")
+                            Text("Preço médio e preço atual vêm da cotação ao selecionar o ativo. Apague e digite o valor real quando quiser: a cotação não sobrescreve o preço médio digitado.")
                                 .captionStyle()
                                 .padding(.horizontal, DS.space1)
                         }
-                    }
-
-                    if let investment {
-                        Button(role: .destructive) {
-                            context.delete(investment)
-                            dismiss()
-                        } label: {
-                            Label("Excluir ativo", systemImage: "trash")
-                                .frame(maxWidth: .infinity, minHeight: DS.space12)
-                        }
-                        .destructiveButton()
                     }
                 }
                 .padding(.horizontal, DS.space6)
@@ -389,21 +566,8 @@ struct InvestmentFormView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .appBackground()
-        .safeAreaInset(edge: .bottom) {
-            Button { save() } label: {
-                Text(investment == nil ? "Adicionar ativo" : "Salvar alterações")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
-            }
-            .primaryButton()
-            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty
-                      && ticker.trimmingCharacters(in: .whitespaces).isEmpty)
-            .padding(.horizontal, DS.space6)
-            .padding(.vertical, DS.space3)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
-        }
+        .sheetSurface()
+        .safeAreaInset(edge: .bottom) { footer }
         .onAppear {
             if let investment {
                 type = investment.type
@@ -412,11 +576,144 @@ struct InvestmentFormView: View {
                 quantityText = formatNumber(investment.quantity)
                 averageText = formatNumber(investment.averagePrice)
                 currentText = formatNumber(investment.currentPrice)
+                // Preço médio salvo é valor real: cotação nova
+                // atualiza só o preço atual.
+                averageEdited = true
             }
         }
         #if os(macOS)
-        .frame(minWidth: 460, minHeight: 560)
+        .frame(minWidth: 520, minHeight: 640)
         #endif
+    }
+
+    // MARK: - Tipo (grade com todos os tipos à vista, sem menu)
+
+    private var typeSelector: some View {
+        VStack(alignment: .leading, spacing: DS.space2) {
+            FormSectionLabel(text: "Tipo")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112),
+                                         spacing: DS.space2)],
+                      spacing: DS.space2) {
+                ForEach(InvestmentType.allCases) { option in
+                    typeChip(option)
+                }
+            }
+        }
+    }
+
+    private func typeChip(_ option: InvestmentType) -> some View {
+        let selected = type == option
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
+                type = option
+            }
+        } label: {
+            HStack(spacing: DS.space2) {
+                Image(systemName: typeIcon(option))
+                    .font(DS.iconFontS)
+                    .accessibilityHidden(true)
+                Text(option.rawValue)
+                    .font(DS.button)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(selected ? Theme.graphite : Color.primary)
+            .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
+            .background {
+                Capsule().fill(selected
+                               ? AnyShapeStyle(Theme.vividGreen)
+                               : AnyShapeStyle(Theme.surfaceFill))
+            }
+            .overlay(
+                Capsule().strokeBorder(selected ? Color.clear
+                                       : Theme.surfaceStroke,
+                                       lineWidth: DS.hairline)
+            )
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityLabel("Tipo \(option.rawValue)")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private func typeIcon(_ option: InvestmentType) -> String {
+        switch option {
+        case .acao: return "chart.line.uptrend.xyaxis"
+        case .fii: return "building.2.fill"
+        case .rendaFixa: return "percent"
+        case .tesouro: return "landmark.fill"
+        case .outro: return "square.grid.2x2.fill"
+        }
+    }
+
+    // MARK: - Rodapé
+
+    private var saveDisabled: Bool {
+        name.trimmingCharacters(in: .whitespaces).isEmpty
+            && ticker.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if investment != nil {
+            editFooter
+        } else {
+            SheetFooter(primaryTitle: "Adicionar ativo",
+                        primaryDisabled: saveDisabled,
+                        onCancel: { dismiss() },
+                        onPrimary: { save() })
+        }
+    }
+
+    /// Ativo da carteira: Cancelar, Excluir e Salvar lado a lado,
+    /// mesma altura e mesma largura. Excluir é a lixeira vermelha
+    /// animada; o fundo vermelho estende o botão até a largura da
+    /// coluna (o componente não estica sozinho).
+    private var editFooter: some View {
+        HStack(spacing: DS.space3) {
+            Button { dismiss() } label: {
+                Text("Cancelar").frame(maxWidth: .infinity)
+            }
+            .secondaryButton()
+            .frame(maxWidth: .infinity)
+            TrashDeleteButton(label: "Excluir", showsTitle: true) {
+                if let investment { context.delete(investment) }
+                dismiss()
+            }
+            .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
+            .background(Theme.dangerRed,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                             style: .continuous))
+            Button { save() } label: {
+                Text("Salvar").frame(maxWidth: .infinity)
+            }
+            .primaryButton()
+            .disabled(saveDisabled)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Salvar alterações")
+        }
+        .padding(.horizontal, DS.space6)
+        .padding(.vertical, DS.space3)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background {
+            Rectangle()
+                .fill(Theme.sheetBackground)
+                .overlay(alignment: .top) { Hairline() }
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    /// Preço médio editável: digitação manual marca o campo e a
+    /// cotação automática para de sobrescrever o valor.
+    private var averageBinding: Binding<String> {
+        Binding(get: { averageText },
+                set: { newValue in
+                    averageText = newValue
+                    if newValue != autoAverageText {
+                        averageEdited = true
+                    }
+                })
     }
 
     private var searchRow: some View {
@@ -427,6 +724,8 @@ struct InvestmentFormView: View {
                 .accessibilityHidden(true)
             TextField("Ticker ou nome (ex.: PETR4, MXRF11)", text: $ticker)
                 .font(DS.body)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
                 #if os(iOS)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
@@ -434,10 +733,26 @@ struct InvestmentFormView: View {
                 .onChange(of: ticker) { _, newValue in
                     scheduleSearch(newValue)
                 }
+                .onSubmit {
+                    // Ticker digitado na mão, sem tocar num resultado:
+                    // busca a cotação do mesmo jeito.
+                    Task { await applyQuote(ticker: ticker) }
+                }
             if isSearching { ProgressView().controlSize(.small) }
         }
-        .frame(minHeight: DS.space12)
-        .padding(.vertical, DS.space2)
+        .padding(.horizontal, DS.space4)
+        .frame(minHeight: DS.fieldHeight)
+        .background(Theme.surfaceFill,
+                    in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                         style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+                .strokeBorder(searchFocused ? Theme.vividGreen
+                              : Theme.surfaceStroke,
+                              lineWidth: searchFocused ? DS.focusRing
+                              : DS.hairline)
+        )
+        .animation(.easeInOut(duration: 0.18), value: searchFocused)
     }
 
     private func searchResultRow(_ result: YahooFinance.SearchResult) -> some View {
@@ -458,11 +773,21 @@ struct InvestmentFormView: View {
                     .captionStyle()
                     .lineLimit(1)
             }
-            .frame(minHeight: DS.space12)
-            .padding(.vertical, DS.space2)
-            .contentShape(Rectangle())
+            .padding(.horizontal, DS.space4)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                             style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.radiusM,
+                                 style: .continuous)
+                    .strokeBorder(Theme.surfaceStroke,
+                                  lineWidth: DS.hairline)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                           style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("\(result.displaySymbol), \(result.name)")
     }
 
@@ -500,9 +825,24 @@ struct InvestmentFormView: View {
         if result.quoteType == "MUTUALFUND" || result.displaySymbol.hasSuffix("11") {
             type = .fii
         }
+        searchTask?.cancel()
         searchResults = []
-        if let quote = try? await YahooFinance.quote(ticker: result.symbol) {
-            currentText = formatNumber(quote.price)
+        await applyQuote(ticker: result.symbol)
+    }
+
+    /// Cotação atual entra no preço atual e, de partida, no preço
+    /// médio. Preço médio digitado na mão fica intacto; campo vazio
+    /// volta a receber a cotação na próxima seleção.
+    private func applyQuote(ticker symbol: String) async {
+        let trimmed = symbol.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty,
+              let quote = try? await YahooFinance.quote(ticker: trimmed)
+        else { return }
+        currentText = formatNumber(quote.price)
+        if !averageEdited || averageText.isEmpty {
+            averageText = formatNumber(quote.price)
+            autoAverageText = averageText
+            averageEdited = false
         }
     }
 

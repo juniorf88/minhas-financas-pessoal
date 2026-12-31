@@ -20,69 +20,56 @@ struct AccountsView: View {
     private var mainAccount: Account? { accounts.first(where: \.isMain) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DS.space4) {
-                ScreenHeader(title: "Contas") {
-                    Button { showingNew = true } label: {
-                        Label("Adicionar", systemImage: "plus")
-                    }
-                    .primaryButton()
-                    .accessibilityLabel("Adicionar conta")
+        ScreenScaffold {
+            ScreenHeader(title: "Contas", eyebrow: "Saldos", subtitle: "Veja o saldo de cada conta.") {
+                Button { showingNew = true } label: {
+                    Label("Adicionar", systemImage: "plus")
                 }
+                .primaryButton()
+                .accessibilityLabel("Adicionar conta")
+            }
 
-                if accounts.isEmpty {
-                    EmptyStateView(icon: "building.columns",
-                                   title: "Nenhuma conta ainda",
-                                   message: "Corrente, poupança ou dinheiro, com saldo inicial.")
-                } else {
-                    totalHero
+            if accounts.isEmpty {
+                EmptyStateView(icon: "building.columns",
+                               title: "Nenhuma conta ainda",
+                               message: "Corrente, poupança ou dinheiro, com saldo inicial.")
+            } else {
+                totalHero
 
-                    Text("SUAS CONTAS")
-                        .font(DS.chip)
-                        .tracking(0.8)
-                        .foregroundStyle(Theme.secondaryText)
-                        .padding(.top, DS.space2)
+                Text("SUAS CONTAS")
+                    .font(DS.chip)
+                    .tracking(0.8)
+                    .foregroundStyle(Theme.secondaryText)
 
-                    // Grade: 2 colunas em iPad/Mac, 1 coluna no iPhone.
-                    // Cards da mesma linha têm a mesma altura.
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320),
-                                                 spacing: DS.space4)],
-                              spacing: DS.space4) {
-                        ForEach(accounts) { account in
-                            accountCard(account)
-                        }
+                // Grade: 2 colunas em iPad/Mac, 1 coluna no iPhone.
+                // Cards da mesma linha têm a mesma altura.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320),
+                                             spacing: DS.space4)],
+                          spacing: DS.space4) {
+                    ForEach(accounts) { account in
+                        accountCard(account)
                     }
                 }
             }
-            .padding(DS.space4)
-            .frame(maxWidth: 1120)
-            .frame(maxWidth: .infinity)
         }
-        .appBackground()
-        .navigationTitle("Contas")
-        .toolbar { AppToolbar() }
         .sheet(isPresented: $showingNew) { AccountFormView(account: nil) }
         .sheet(item: $editing) { account in AccountFormView(account: account) }
-        .confirmationDialog(
-            "Excluir a conta \(deleting?.name ?? "")?",
-            isPresented: Binding(get: { deleting != nil },
-                                 set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Excluir conta", role: .destructive) {
-                if let deleting { context.delete(deleting) }
-                deleting = nil
-            }
-            Button("Cancelar", role: .cancel) { deleting = nil }
-        } message: {
-            Text(deleteMessage)
+        .sheet(item: $deleting) { account in
+            ConfirmSheet(
+                title: "Excluir a conta \(account.name)?",
+                message: deleteMessage(for: account),
+                confirmTitle: "Excluir conta",
+                onConfirm: {
+                    context.delete(account)
+                    deleting = nil
+                },
+                onCancel: { deleting = nil })
         }
     }
 
     /// Lançamentos são ligados por ID: excluir a conta não apaga os
     /// lançamentos, mas eles deixam de contar em qualquer saldo.
-    private var deleteMessage: String {
-        guard let deleting else { return "" }
+    private func deleteMessage(for deleting: Account) -> String {
         let linked = transactions.filter {
             $0.accountID == deleting.id || $0.toAccountID == deleting.id
         }.count
@@ -95,46 +82,23 @@ struct AccountsView: View {
     // MARK: - Saldo total
 
     private var totalHero: some View {
-        VStack(alignment: .leading, spacing: DS.space2) {
-            HStack(spacing: DS.space2) {
-                Capsule()
-                    .fill(Theme.vividGreen)
-                    .frame(width: DS.space8, height: DS.space1)
-                    .accessibilityHidden(true)
-                Text("SALDO TOTAL")
-                    .font(DS.chip)
-                    .tracking(0.8)
-                    .foregroundStyle(Color.white.opacity(0.75))
-                Spacer(minLength: DS.space2)
-                Text(accounts.count == 1 ? "1 conta" : "\(accounts.count) contas")
-                    .font(DS.chip)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, DS.space3)
-                    .padding(.vertical, DS.space1)
-                    .background(Color.white.opacity(0.16), in: Capsule())
-            }
-            Text(money(total, hidden: hideValues))
-                .valueStyle(large: true)
-                .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if let mainAccount {
-                Label("Principal: \(mainAccount.name)", systemImage: "star.fill")
-                    .font(DS.secondary)
-                    .foregroundStyle(Color.white.opacity(0.75))
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DS.space6)
-        .background(Theme.mainGradient,
-                    in: RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: DS.hairline)
-        )
-        .elevation(.floating)
-        .accessibilityElement(children: .combine)
+        BalanceHeroCard(
+            eyebrow: "Saldo total",
+            value: total,
+            hidden: hideValues,
+            caption: mainAccount.map { "Principal: \($0.name)" },
+            metrics: [
+                (label: accounts.count == 1 ? "Conta" : "Contas",
+                 value: "\(accounts.count)"),
+                (label: "Entradas",
+                 value: money(accounts.reduce(0) {
+                     $0 + Calc.entries(of: $1, transactions: transactions)
+                 }, hidden: hideValues)),
+                (label: "Saídas",
+                 value: money(accounts.reduce(0) {
+                     $0 + Calc.exits(of: $1, transactions: transactions)
+                 }, hidden: hideValues))
+            ])
     }
 
     // MARK: - Card de conta
@@ -160,15 +124,14 @@ struct AccountsView: View {
                             .iconActionStyle()
                             .foregroundStyle(Theme.secondaryText)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("Editar conta \(account.name)")
-                    Button { deleting = account } label: {
-                        Image(systemName: "trash")
-                            .iconActionStyle()
-                            .foregroundStyle(Theme.dangerText)
+                    // Lixeira animada; ao fim abre a confirmação
+                    // existente (fluxo único, sem duplicar).
+                    TrashDeleteButton(
+                        label: "Excluir conta \(account.name)") {
+                        deleting = account
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Excluir conta \(account.name)")
                 }
             }
 
@@ -222,7 +185,7 @@ struct AccountsView: View {
                         .foregroundStyle(account.isMain
                                          ? Theme.accentText : Theme.secondaryText)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .accessibilityLabel(account.isMain
                                     ? "\(account.name) é a conta principal"
                                     : "Definir \(account.name) como principal")
@@ -288,7 +251,7 @@ struct AccountFormView: View {
     private var canSave: Bool { !trimmedName.isEmpty && !balanceIsInvalid }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
+        VStack(alignment: .leading, spacing: 0) {
             header
 
             ScrollView {
@@ -299,22 +262,19 @@ struct AccountFormView: View {
                     mainToggle
                 }
                 .appCard()
+                .padding(.horizontal, DS.space6)
+                .padding(.bottom, DS.space6)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
 
             footerButtons
         }
-        .padding(DS.space6)
-        .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .appBackground()
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(DS.space6)
-        #endif
+        .sheetSurface()
         #if os(macOS)
-        .frame(minWidth: 460, minHeight: 600)
+        .frame(minWidth: 520, minHeight: 640)
         #endif
         .onAppear(perform: loadValues)
         .task {
@@ -327,27 +287,14 @@ struct AccountFormView: View {
     // MARK: - Cabeçalho
 
     private var header: some View {
-        HStack(alignment: .center, spacing: DS.space4) {
-            InstitutionBadge(name: trimmedName, type: type, size: 52)
-            VStack(alignment: .leading, spacing: DS.space1) {
-                Text(account == nil ? "Adicionar conta" : "Editar conta")
-                    .screenTitleStyle()
-                Text(trimmedName.isEmpty
-                     ? typeLabel(type)
-                     : "\(typeLabel(type)) · \(trimmedName)")
-                    .secondaryStyle()
-                    .lineLimit(1)
-            }
-            Spacer(minLength: DS.space2)
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .iconActionStyle()
-                    .background(Theme.surfaceFill, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.secondaryText)
-            .accessibilityLabel("Cancelar")
-        }
+        SheetHeader(title: account == nil ? "Adicionar conta" : "Editar conta",
+                    subtitle: trimmedName.isEmpty
+                        ? typeLabel(type)
+                        : "\(typeLabel(type)) · \(trimmedName)",
+                    eyebrow: "Contas",
+                    leading: AnyView(InstitutionBadge(
+                        name: trimmedName, type: type, size: 52)),
+                    showsClose: false) { dismiss() }
     }
 
     // MARK: - Campos
@@ -371,7 +318,7 @@ struct AccountFormView: View {
                                    height: DS.iconButtonSize)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("Limpar nome")
                 }
             }
@@ -412,13 +359,13 @@ struct AccountFormView: View {
                     .font(DS.iconFont)
                     .opacity(selected ? 1 : 0.35)
             }
-            .foregroundStyle(selected ? Color.white : Color.primary)
+            .foregroundStyle(selected ? Theme.graphite : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 96)
             .background {
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .fill(selected
-                          ? AnyShapeStyle(Theme.mainGradient)
+                          ? AnyShapeStyle(Theme.vividGreen)
                           : AnyShapeStyle(Theme.surfaceFill))
             }
             .overlay(
@@ -428,7 +375,7 @@ struct AccountFormView: View {
             .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
                                            style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(typeLabel(option))
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
@@ -447,7 +394,7 @@ struct AccountFormView: View {
                                height: DS.iconButtonSize)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 .accessibilityLabel(balanceText.hasPrefix("-")
                                     ? "Saldo negativo. Toque para inverter o sinal"
                                     : "Inverter sinal do saldo")
@@ -497,24 +444,18 @@ struct AccountFormView: View {
             Spacer(minLength: DS.space2)
             Toggle("Conta principal", isOn: $isMain)
                 .labelsHidden()
-                .tint(Theme.accentText)
+                .tint(Theme.vividGreen)
                 .accessibilityLabel("Conta principal")
         }
         .frame(minHeight: DS.buttonHeight)
     }
 
     private var footerButtons: some View {
-        VStack(spacing: DS.space2) {
-            Button { save() } label: {
-                Text(account == nil ? "Adicionar conta" : "Salvar alterações")
-                    .frame(maxWidth: .infinity)
-            }
-            .primaryButton()
-            .disabled(!canSave)
-            Button("Cancelar") { dismiss() }
-                .tertiaryButton()
-                .frame(maxWidth: .infinity)
-        }
+        SheetFooter(primaryTitle: account == nil ? "Adicionar conta"
+                        : "Salvar alterações",
+                    primaryDisabled: !canSave,
+                    onCancel: { dismiss() },
+                    onPrimary: { save() })
     }
 
     // MARK: - Estilo dos campos
@@ -529,7 +470,7 @@ struct AccountFormView: View {
 
     private func fieldBorder(isFocused: Bool) -> some View {
         RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
-            .strokeBorder(isFocused ? Theme.accentText : Theme.surfaceStroke,
+            .strokeBorder(isFocused ? Theme.vividGreen : Theme.surfaceStroke,
                           lineWidth: isFocused ? DS.focusRing : DS.hairline)
     }
 

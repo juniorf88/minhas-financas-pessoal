@@ -8,24 +8,35 @@ import UIKit
 import AppKit
 #endif
 
-// MARK: - Tema único (verde profundo + grafite)
+// MARK: - Paleta única: 3 cores, nada além
 //
-// Regra: verde vivo/neon só como acento fino (gráfico, folha da
-// árvore, indicador). Nunca fundo de botão/badge/card nem texto
-// grande. Botão primário e destaques: gradiente verde profundo
-// (#14532D) → grafite, texto branco, nos dois temas. Nenhuma tela
-// define cor própria: tudo passa pelos tokens abaixo.
+// 1. Verde-vivo #22C55E — ação, acento, positivo, marca.
+// 2. Grafite #17181C — fundos, texto, cards do escuro.
+// 3. Âmbar #F59E0B — apoio quente: atenção, negativo, destrutivo
+//    e vida no tema claro. Substitui vermelho e âmbar antigos.
+// Tons claros/escuros são a mesma cor em outra luminosidade, não
+// uma quarta cor. Neutros (branco, cinzas de texto/borda) não são
+// cor de marca. Exceções fora da paleta: cores de categoria do
+// anel (dado, não marca), logos de banco e bandeiras de cartão.
 
 enum Theme {
-    static let vividGreen = Color(red: 0.18, green: 0.80, blue: 0.44)   // #2ECC71-ish
-    static let deepGreen = Color(red: 0.08, green: 0.33, blue: 0.18)    // #14532D
-    static let graphite = Color(red: 0.13, green: 0.13, blue: 0.12)     // #22201D
-    static let sand = Color(red: 0.97, green: 0.96, blue: 0.94)         // #F7F5EF
-    /// Preto profundo do tema escuro (não é cinza lavado).
-    static let trueBlack = Color(red: 0.02, green: 0.02, blue: 0.02)   // ~#050505
-    /// Grafite dos cards no escuro, com separação clara do fundo.
-    static let darkCard = Color(red: 0.09, green: 0.09, blue: 0.10)    // ~#171719
-    static let darkCardStroke = Color.white.opacity(0.14)
+    static let vividGreen = Color(red: 0.133, green: 0.773, blue: 0.369) // #22C55E
+    static let deepGreen = Color(red: 0.086, green: 0.396, blue: 0.204) // #166534
+    static let graphite = Color(red: 0.090, green: 0.094, blue: 0.110)  // #17181C
+    /// Fundo claro: branco limpo neutro, sem tom bege/creme.
+    static let lightBackground = Color(red: 0.96, green: 0.96, blue: 0.97) // #F5F5F7
+    /// Fundo do tema escuro: grafite profundo, um passo acima do
+    /// preto absoluto. O preto puro apagava a separação dos cards
+    /// e cansava a leitura (pedido do Junior); o espírito do
+    /// mockup fica, com contraste real entre fundo e card.
+    static let trueBlack = Color(red: 0.055, green: 0.059, blue: 0.071) // #0E0F12
+    /// Grafite dos cards no escuro: dois passos acima do fundo,
+    /// separação nítida sem clarear o tema.
+    static let darkCard = Color(red: 0.114, green: 0.122, blue: 0.141)  // #1D1F24
+    static let darkCardStroke = Color.white.opacity(0.20)
+    /// Âmbar de lâmpada do botão de tema: a cor que o Junior
+    /// aprovou, nos dois temas. Mesma 3ª cor da paleta.
+    static let lampAmber = Color(red: 0.961, green: 0.620, blue: 0.043) // #F59E0B
 
     /// Cor dinâmica por aparência (claro/escuro), sem depender de environment.
     static func adaptive(light: Color, dark: Color) -> Color {
@@ -47,19 +58,20 @@ enum Theme {
     /// (O .secondary do sistema ficava lavado sobre o vidro/gradiente.)
     static var secondaryText: Color {
         adaptive(light: Color(red: 0.32, green: 0.33, blue: 0.31),
-                 dark: Color(red: 0.78, green: 0.80, blue: 0.78))
+                 dark: Color(red: 0.831, green: 0.847, blue: 0.827)) // #D4D8D3
     }
 
     /// Verde de texto/ícone: profundo no claro, vivo e legível no escuro.
     static var accentText: Color {
         adaptive(light: deepGreen,
-                 dark: Color(red: 0.42, green: 0.80, blue: 0.55))
+                 dark: Color(red: 0.290, green: 0.871, blue: 0.502)) // #4ADE80
     }
 
-    /// Vermelho legível nos dois temas (despesas/alertas).
+    /// Âmbar de atenção (3ª cor da paleta): negativo, despesa,
+    /// atraso e destrutivo. Profundo no claro (AA), vivo no escuro.
     static var dangerText: Color {
-        adaptive(light: Color(red: 0.80, green: 0.08, blue: 0.10),
-                 dark: Color(red: 1.00, green: 0.45, blue: 0.42))
+        adaptive(light: Color(red: 0.706, green: 0.325, blue: 0.035), // #B45309
+                 dark: Color(red: 0.984, green: 0.749, blue: 0.141))  // #FBBF24
     }
 
     /// Gradiente principal aprovado na tela inicial: verde profundo
@@ -74,13 +86,26 @@ enum Theme {
     /// cinco arquivos com os mesmos valores).
     static var surfaceFill: Color {
         adaptive(light: Color.black.opacity(0.05),
-                 dark: Color.white.opacity(0.08))
+                 dark: Color.white.opacity(0.10))
+    }
+
+    /// Fundo sólido de popup/folha: branco limpo no claro,
+    /// grafite profundo no escuro, um passo acima do fundo da
+    /// tela para a folha se separar sem clarear o tema.
+    static var sheetBackground: Color {
+        adaptive(light: lightBackground,
+                 dark: Color(red: 0.078, green: 0.086, blue: 0.102)) // #14161A
+    }
+
+    /// Fundo de tela/barra lateral nos dois temas, fonte única.
+    static var screenBackground: Color {
+        adaptive(light: lightBackground, dark: trueBlack)
     }
 
     /// Borda de campo/controle secundário em repouso.
     static var surfaceStroke: Color {
         adaptive(light: Color.black.opacity(0.10),
-                 dark: Color.white.opacity(0.16))
+                 dark: Color.white.opacity(0.22))
     }
 
     /// Borda de botão secundário (um passo acima da de campo).
@@ -89,10 +114,30 @@ enum Theme {
                  dark: Color.white.opacity(0.22))
     }
 
-    /// Âmbar discreto para avisos (vencimento próximo, preço antigo).
+    /// Apoio no tema claro: verde profundo em tinta suave (mesma
+    /// 1ª cor da paleta), sem amarelo estranho nos tiles. O âmbar
+    /// fica só para atenção/negativo, onde tem significado.
+    static var supportAccent: Color { accentText }
+    /// Fundo suave dos tiles de ícone no claro: tinta de verde.
+    static var supportAccentFill: Color {
+        adaptive(light: deepGreen.opacity(0.10),
+                 dark: Color.clear)
+    }
+
+    /// Vermelho vivo, exceção pontual pedida pelo Junior só para
+    /// lixeira e ação destrutiva. Fora disso, a paleta segue com
+    /// 3 cores: verde-vivo, grafite e âmbar.
+    static var dangerRed: Color {
+        adaptive(light: Color(red: 0.898, green: 0.224, blue: 0.208), // #E53935
+                 dark: Color(red: 1.000, green: 0.271, blue: 0.227))  // #FF453A
+    }
+    static var dangerRedFill: Color { dangerRed.opacity(0.12) }
+
+    /// Aviso (vencimento próximo, preço antigo): mesma família
+    /// âmbar do dangerText, um tom acima no claro.
     static var warningText: Color {
-        adaptive(light: Color(red: 0.62, green: 0.38, blue: 0.05),
-                 dark: Color(red: 0.92, green: 0.70, blue: 0.35))
+        adaptive(light: Color(red: 0.851, green: 0.467, blue: 0.024), // #D97706
+                 dark: Color(red: 0.984, green: 0.749, blue: 0.141))  // #FBBF24
     }
 
     /// Gradiente dos badges de instituição no tema escuro: mesmo tom
@@ -103,18 +148,20 @@ enum Theme {
                        startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// Cores de categoria do anel (dado, fora das 3 de marca):
+    /// vivas e distinguíveis entre si, saturação controlada para
+    /// não vulgarizar; legíveis sobre branco e sobre preto.
     static func categoryColor(_ category: String) -> Color {
         switch category {
-        // Paleta de categorias discreta, sem cores neon do sistema.
-        case "Mercado": return Color(red: 0.16, green: 0.45, blue: 0.25)
-        case "Transporte": return Color(red: 0.25, green: 0.38, blue: 0.55)
-        case "Moradia": return Color(red: 0.65, green: 0.38, blue: 0.22)
-        case "Saúde": return Color(red: 0.15, green: 0.45, blue: 0.42)
-        case "Lazer": return Color(red: 0.55, green: 0.38, blue: 0.20)
-        case "Assinaturas": return Color(red: 0.35, green: 0.45, blue: 0.52)
-        case "Educação": return Color(red: 0.42, green: 0.50, blue: 0.22)
-        case "Dívidas": return Color(red: 0.70, green: 0.20, blue: 0.18)
-        default: return secondaryText
+        case "Mercado": return Color(red: 0.086, green: 0.639, blue: 0.290)     // #16A34A verde
+        case "Transporte": return Color(red: 0.145, green: 0.388, blue: 0.922)  // #2563EB azul
+        case "Moradia": return Color(red: 0.918, green: 0.345, blue: 0.047)     // #EA580C laranja
+        case "Saúde": return Color(red: 0.031, green: 0.569, blue: 0.698)       // #0891B2 ciano
+        case "Lazer": return Color(red: 0.792, green: 0.541, blue: 0.016)       // #CA8A04 dourado
+        case "Assinaturas": return Color(red: 0.051, green: 0.580, blue: 0.533) // #0D9488 teal
+        case "Educação": return Color(red: 0.310, green: 0.275, blue: 0.898)    // #4F46E5 índigo
+        case "Dívidas": return Color(red: 0.863, green: 0.149, blue: 0.149)     // #DC2626 vermelho
+        default: return Color(red: 0.392, green: 0.455, blue: 0.545)            // #64748B ardósia
         }
     }
 
@@ -465,8 +512,11 @@ func percentText(_ value: Double) -> String {
 
 extension Date {
     var monthYearText: String {
-        formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "pt_BR")))
-            .capitalized
+        // pt-BR: só a primeira letra maiúscula ("Dezembro de 2026"),
+        // nunca .capitalized, que gera "Dezembro De 2026".
+        let text = formatted(.dateTime.month(.wide).year()
+            .locale(Locale(identifier: "pt_BR")))
+        return text.prefix(1).uppercased() + String(text.dropFirst())
     }
     var shortText: String {
         formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "pt_BR")))
@@ -795,7 +845,7 @@ struct ProfileAvatarView: View {
                 .frame(width: max(size, 44), height: max(size, 44))
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(avatarPhotoData == nil
                             ? "Adicionar foto do perfil"
                             : "Trocar ou remover foto do perfil")

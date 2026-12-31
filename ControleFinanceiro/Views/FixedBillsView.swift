@@ -11,7 +11,15 @@ enum FixedFilter: String, CaseIterable, Identifiable {
 /// Contas fixas do mês: faixa de métricas no topo, filtro e lista
 /// agrupada num card só, com hairlines inset. Pago tem check verde,
 /// nome riscado e valor discreto.
+/// `embedded` true: seção Fixas dentro da tela unificada de
+/// Extrato — sem rolagem, cabeçalho, fundo e botão próprios, pois
+/// a tela mãe já entrega tudo, ação de adicionar inclusa. False:
+/// tela autônoma completa, no mesmo ScreenScaffold das outras.
+/// `showingNew` vem de fora para a ação primária viver no
+/// cabeçalho da tela que mostra a seção.
 struct FixedBillsView: View {
+    var embedded = false
+    @Binding var showingNew: Bool
     @AppStorage("hideValues") private var hideValues = false
     @Environment(\.modelContext) private var context
     @Query(sort: \FixedBill.dueDay) private var bills: [FixedBill]
@@ -20,7 +28,6 @@ struct FixedBillsView: View {
     @Query private var transactions: [FinanceTransaction]
 
     @State private var filter: FixedFilter = .todas
-    @State private var showingNew = false
     @State private var editing: FixedBill?
 
     private var year: Int { Calendar.current.component(.year, from: Date()) }
@@ -44,47 +51,56 @@ struct FixedBillsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DS.space4) {
-                ScreenHeader(title: "Contas fixas") {
-                    Button { showingNew = true } label: {
-                        Label("Adicionar", systemImage: "plus")
-                    }
-                    .primaryButton()
-                    .accessibilityLabel("Adicionar conta fixa")
-                }
-
-                if bills.isEmpty {
-                    EmptyStateView(icon: "calendar.badge.clock",
-                                   title: "Nenhuma conta fixa",
-                                   message: "Aluguel, internet, assinaturas e outros compromissos mensais.")
-                } else {
-                    summaryCard
-
-                    Picker("Filtro", selection: $filter) {
-                        ForEach(FixedFilter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("Filtro de contas fixas")
-
-                    if filtered.isEmpty {
-                        EmptyStateView(icon: "checkmark.circle",
-                                       title: "Nada por aqui",
-                                       message: "Nenhuma conta neste filtro para o mês atual.")
-                    } else {
-                        groupedList
-                    }
-                }
+        Group {
+            if embedded {
+                content
+            } else {
+                standalone
             }
-            .padding(DS.space4)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
         }
-        .appBackground()
-        .navigationTitle("Fixas")
-        .toolbar { AppToolbar() }
         .sheet(isPresented: $showingNew) { FixedBillFormView(bill: nil) }
         .sheet(item: $editing) { bill in FixedBillFormView(bill: bill) }
+    }
+
+    /// Tela autônoma: mesmo scaffold e cabeçalho das outras telas.
+    private var standalone: some View {
+        ScreenScaffold {
+            ScreenHeader(title: "Contas fixas", eyebrow: "Vencimentos",
+                         subtitle: "Contas de todo mês e pendências.") {
+                Button { showingNew = true } label: {
+                    Label("Adicionar", systemImage: "plus")
+                }
+                .primaryButton()
+                .accessibilityLabel("Adicionar conta fixa")
+            }
+            content
+        }
+    }
+
+    /// Conteúdo único dos dois modos: resumo, filtro e lista.
+    private var content: some View {
+        VStack(alignment: .leading, spacing: DS.screenSpacing) {
+            if bills.isEmpty {
+                EmptyStateView(icon: "calendar.badge.clock",
+                               title: "Nenhuma conta fixa",
+                               message: "Aluguel, internet, assinaturas e outros compromissos mensais.")
+            } else {
+                summaryCard
+
+                AppSegmentedControl(
+                    selection: $filter,
+                    options: FixedFilter.allCases.map { ($0, $0.rawValue) })
+                .accessibilityLabel("Filtro de contas fixas")
+
+                if filtered.isEmpty {
+                    EmptyStateView(icon: "checkmark.circle",
+                                   title: "Nada por aqui",
+                                   message: "Nenhuma conta neste filtro para o mês atual.")
+                } else {
+                    groupedList
+                }
+            }
+        }
     }
 
     // MARK: - Resumo do mês
@@ -141,15 +157,7 @@ struct FixedBillsView: View {
 
     /// Barra fina de progresso: trilha discreta, acento verde.
     private func thinBar(fraction: Double, color: Color) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.surfaceFill)
-                Capsule().fill(color)
-                    .frame(width: geo.size.width * min(max(fraction, 0), 1))
-            }
-        }
-        .frame(height: DS.space1)
-        .accessibilityHidden(true)
+        ThinProgressBar(fraction: fraction, color: color, height: DS.space1)
     }
 
     // MARK: - Lista agrupada
@@ -193,7 +201,7 @@ struct FixedBillsView: View {
                     .foregroundStyle(paid ? Theme.accentText
                                           : Theme.categoryColor(bill.category))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel(paid
                                 ? "Desmarcar pagamento de \(bill.name)"
                                 : "Marcar \(bill.name) como pago")
@@ -225,13 +233,13 @@ struct FixedBillsView: View {
                     Button { editing = bill } label: {
                         Image(systemName: "pencil").iconActionStyle()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .foregroundStyle(Theme.secondaryText)
                     .accessibilityLabel("Editar conta fixa \(bill.name)")
                     Button { context.delete(bill) } label: {
                         Image(systemName: "trash").iconActionStyle()
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .foregroundStyle(Theme.dangerText)
                     .accessibilityLabel("Excluir conta fixa \(bill.name)")
                 }
@@ -285,7 +293,7 @@ struct FixedBillFormView: View {
     private var canSave: Bool { !trimmedName.isEmpty && dueDayValid }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
+        VStack(alignment: .leading, spacing: 0) {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
@@ -296,21 +304,18 @@ struct FixedBillFormView: View {
                     accountSelector
                 }
                 .appCard()
+                .padding(.horizontal, DS.space6)
+                .padding(.bottom, DS.space6)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
             footerButtons
         }
-        .padding(DS.space6)
-        .frame(maxWidth: 520)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .appBackground()
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(DS.space6)
-        #endif
+        .sheetSurface()
         #if os(macOS)
-        .frame(minWidth: 460, minHeight: 680)
+        .frame(minWidth: 520, minHeight: 720)
         #endif
         .onAppear(perform: loadValues)
         .task {
@@ -320,31 +325,13 @@ struct FixedBillFormView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: DS.space4) {
-            Image(systemName: Theme.categoryIcon(category))
-                .font(DS.iconFontL)
-                .foregroundStyle(.white)
-                .frame(width: 52, height: 52)
-                .background(Theme.mainGradient,
-                            in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: DS.space1) {
-                Text(bill == nil ? "Adicionar conta fixa" : "Editar conta fixa")
-                    .screenTitleStyle()
-                Text(trimmedName.isEmpty ? category : "\(category) · \(trimmedName)")
-                    .secondaryStyle()
-                    .lineLimit(1)
-            }
-            Spacer(minLength: DS.space2)
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .iconActionStyle()
-                    .background(Theme.surfaceFill, in: Circle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.secondaryText)
-            .accessibilityLabel("Cancelar")
-        }
+        SheetHeader(title: bill == nil ? "Adicionar conta fixa"
+                        : "Editar conta fixa",
+                    subtitle: trimmedName.isEmpty ? category
+                        : "\(category) · \(trimmedName)",
+                    eyebrow: "Contas fixas",
+                    icon: Theme.categoryIcon(category),
+                    showsClose: false) { dismiss() }
     }
 
     private var nameField: some View {
@@ -370,7 +357,7 @@ struct FixedBillFormView: View {
                                    height: DS.iconButtonSize)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("Limpar nome")
                 }
             }
@@ -407,13 +394,13 @@ struct FixedBillFormView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(selected ? Color.white : Color.primary)
+            .foregroundStyle(selected ? Theme.graphite : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: DS.buttonHeight)
             .background {
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .fill(selected
-                          ? AnyShapeStyle(Theme.mainGradient)
+                          ? AnyShapeStyle(Theme.vividGreen)
                           : AnyShapeStyle(Theme.surfaceFill))
             }
             .overlay(
@@ -423,7 +410,7 @@ struct FixedBillFormView: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Categoria \(option)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
@@ -501,28 +488,22 @@ struct FixedBillFormView: View {
                         in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
-                    .strokeBorder(selected ? Theme.accentText : Theme.surfaceStroke,
+                    .strokeBorder(selected ? Theme.vividGreen : Theme.surfaceStroke,
                                   lineWidth: selected ? DS.focusRing : DS.hairline)
             )
             .contentShape(RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Conta \(name)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
     private var footerButtons: some View {
-        VStack(spacing: DS.space2) {
-            Button { save() } label: {
-                Text(bill == nil ? "Adicionar conta fixa" : "Salvar alterações")
-                    .frame(maxWidth: .infinity)
-            }
-            .primaryButton()
-            .disabled(!canSave)
-            Button("Cancelar") { dismiss() }
-                .tertiaryButton()
-                .frame(maxWidth: .infinity)
-        }
+        SheetFooter(primaryTitle: bill == nil ? "Adicionar conta fixa"
+                        : "Salvar alterações",
+                    primaryDisabled: !canSave,
+                    onCancel: { dismiss() },
+                    onPrimary: { save() })
     }
 
     private func fieldLabel(_ text: String) -> some View {
@@ -535,7 +516,7 @@ struct FixedBillFormView: View {
 
     private func fieldBorder(isFocused: Bool) -> some View {
         RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
-            .strokeBorder(isFocused ? Theme.accentText : Theme.surfaceStroke,
+            .strokeBorder(isFocused ? Theme.vividGreen : Theme.surfaceStroke,
                           lineWidth: isFocused ? DS.focusRing : DS.hairline)
     }
 

@@ -1,28 +1,33 @@
 import SwiftUI
 import SwiftData
 
-// Visão geral na composição do mockup aprovado (30/12/2026):
-// cabeçalho com data, saudação e "Nova transação"; hero em gradiente
-// verde profundo → grafite com saldo total dominante, variação do
-// mês, ações e árvore grande à direita; grade de cards alinhados —
-// Orçamento do mês | Despesas por categoria (anel 3D/plano) | Contas
-// e, abaixo, Contas a pagar | Transações recentes. No iPhone a mesma
-// composição empilhada: hero, orçamento, anel, contas, contas a
-// pagar, transações. Dados reais do SwiftData; categoria sem gasto
-// não aparece e mês sem despesa mostra estado vazio no card do anel.
-// Alturas fixas por linha: trocar de mês nunca muda o tamanho dos
-// cards (layout shift zero); só o redimensionamento da janela muda
-// a grade.
+// Visão geral a partir do mockup aprovado pelo Junior
+// (31/12/2026), com as correções dele: breadcrumb + seletor de
+// mês em cápsula + ocultar valores e tema claro/escuro em botões
+// circulares lado a lado no topo + "+ Nova transação" verde vivo
+// sólido; eyebrow verde do mês, título "Visão financeira",
+// subtítulo e "Dados atualizados agora"; herói em gradiente
+// verde profundo → grafite com saldo do mês, frase de estado,
+// barra fina, entradas/saídas e árvore grande à direita; grade
+// 2×2 Entradas | Saídas | Orçamento do mês | Investimentos, sem
+// card largo de orçamento: o orçamento vive só no card menor da
+// grade, com barra fina, percentual restante e os valores de
+// utilizado, restante e meta. Abaixo: anel interativo (relatório
+// do mês no cabeçalho desse card, um lugar só), contas, contas a
+// pagar e transações recentes. No iPhone a mesma ordem
+// empilhada. Dados reais do SwiftData. Alturas fixas por
+// fileira: a troca de mês nunca muda o tamanho dos cards
+// (layout shift zero).
 
 struct OverviewView: View {
     /// Troca de aba a partir dos links "Ver todas"/"Ver extrato".
     var navigate: (AppTab) -> Void = { _ in }
 
     @AppStorage("hideValues") private var hideValues = false
-    @AppStorage("userName") private var userName = ""
     @AppStorage("monthlyBudget") private var monthlyBudget = 0.0
     @AppStorage("expensesDonut3D") private var donut3D = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.modelContext) private var context
     @Query(sort: \Account.createdAt) private var accounts: [Account]
     @Query private var transactions: [FinanceTransaction]
@@ -30,6 +35,7 @@ struct OverviewView: View {
     @Query private var payments: [FixedPayment]
     @Query private var purchases: [CardPurchase]
     @Query private var loans: [Loan]
+    @Query private var investments: [Investment]
 
     @State private var monthOffset = 0
     @State private var showingCalendar = false
@@ -38,6 +44,8 @@ struct OverviewView: View {
     @State private var showingReport = false
     @State private var showingBudgetEditor = false
     @State private var editingTransaction: FinanceTransaction?
+    @State private var hideHovering = false
+    @State private var budgetHovering = false
 
     private var displayedDate: Date {
         Calendar.current.date(byAdding: .month, value: monthOffset, to: Date()) ?? Date()
@@ -68,32 +76,26 @@ struct OverviewView: View {
             .filter { Calc.isLinked($0, accounts: accounts) }
             .reduce(0) { $0 + $1.amount }
     }
-    /// Variação do mês exibido: receitas menos despesas (todas as contas).
+    /// Saldo do mês exibido: entradas menos saídas (valor do herói).
     private var netMonth: Double { monthIncome - monthExpensesTotal }
-
-    private var greeting: String {
-        switch Calendar.current.component(.hour, from: Date()) {
-        case 6..<12: return "Bom dia"
-        case 12..<18: return "Boa tarde"
-        default: return "Boa noite"
+    /// Saldo investido real: soma do valor atual das posições.
+    private var investedTotal: Double {
+        investments.reduce(0) { $0 + $1.currentValue }
+    }
+    /// Orçamento: utilizado = saídas do mês; restante e fração da barra.
+    private var budgetRemaining: Double { monthlyBudget - monthExpensesTotal }
+    private var budgetFraction: Double? {
+        monthlyBudget > 0 ? monthExpensesTotal / monthlyBudget : nil
+    }
+    /// Barra do herói: no positivo, quanto das entradas restou;
+    /// no negativo, a fatia do déficit nas saídas (vermelha e
+    /// legível, nunca um ponto quase vazio).
+    private var heroFraction: Double {
+        if netMonth >= 0 {
+            return monthIncome > 0 ? netMonth / monthIncome : 0
         }
-    }
-    private var todayText: String {
-        Date().formatted(.dateTime.weekday(.wide).day().month(.wide)
-            .locale(Locale(identifier: "pt_BR")))
-            .capitalized
-    }
-
-    /// Saúde da árvore do hero (0 = seca, 1 = copa cheia), a partir do
-    /// saldo total: escala saturante (R$ 100 é broto, R$ 10 mil é copa
-    /// cheia) combinada à cobertura da meta (3 meses de meta = cheia).
-    /// Saldo <= 0 é seca.
-    private var treeHealth: Double {
-        guard totalBalance > 0 else { return 0 }
-        let saturating = totalBalance / (totalBalance + 2_500)
-        let budgetCoverage = monthlyBudget > 0
-            ? min(totalBalance / (monthlyBudget * 3), 1) : 0
-        return min(max(saturating, budgetCoverage), 1)
+        return monthExpensesTotal > 0
+            ? min(abs(netMonth) / monthExpensesTotal, 1) : 1
     }
 
     private var expensesByCategory: [(category: String, total: Double)] {
@@ -137,29 +139,18 @@ struct OverviewView: View {
 
     var body: some View {
         GeometryReader { geo in
-            ScrollView {
-                VStack(alignment: .leading, spacing: DS.space4) {
-                    header(width: geo.size.width)
-                    if showingCalendar {
-                        MonthCalendarView(year: year, month: month)
-                    }
-                    heroCard(width: geo.size.width)
-                    dashboard(width: geo.size.width)
-                }
-                .padding(.horizontal, DS.screenPadding)
-                .padding(.top, DS.space8)
-                .padding(.bottom, DS.space6)
-                .frame(maxWidth: 1240)
-                .frame(maxWidth: .infinity)
+            ScreenScaffold {
+                header(width: geo.size.width)
+                heroAndMetrics(width: geo.size.width)
+                dashboard(width: geo.size.width)
             }
-            // Respiro sob a toolbar translúcida: cabeçalho e hero
-            // nunca nascem cortados atrás da barra (Mac/iPad).
-            .contentMargins(.top, DS.space4, for: .scrollContent)
         }
-        .appBackground()
-        .navigationTitle("Visão geral")
-        .toolbar { AppToolbar() }
+        .animation(reduceMotion ? nil : .snappy, value: monthOffset)
         .sheet(isPresented: $showingNewTransaction) { TransactionFormView() }
+        .sheet(isPresented: $showingCalendar) {
+            CalendarSheetView(year: year, month: month,
+                              monthText: displayedDate.monthYearText)
+        }
         .sheet(isPresented: $showingTransfer) { TransferFormView() }
         .sheet(isPresented: $showingReport) { MonthReportView(year: year, month: month) }
         .sheet(item: $editingTransaction) { transaction in
@@ -170,107 +161,378 @@ struct OverviewView: View {
         }
     }
 
-    // MARK: Grade (mockup: 3 cards + 2 cards; iPhone empilhado)
+    // MARK: Grade abaixo do herói (fileiras de altura igual)
 
-    private let rowOneHeight: CGFloat = 352
-    private let rowTwoHeight: CGFloat = 384
+    /// 384 acomoda cabeçalho, anel de 192 (ou legenda de 5 linhas
+    /// de 36) e rodapé do card de despesas sem aperto; 416 dá o
+    /// mesmo respiro a contas a pagar e transações recentes. Na
+    /// largura do iPhone a legenda do anel vai para baixo do
+    /// círculo, com valor e percentual legíveis, e o card ganha
+    /// altura própria fixa (512) para essa pilha. Altura do card
+    /// e do gráfico nunca mudam ao interagir ou trocar de mês.
+    private let rowOneHeight: CGFloat = 384
+    private let rowTwoHeight: CGFloat = 416
+    private let donutPhoneHeight: CGFloat = 512
 
     @ViewBuilder
     private func dashboard(width: CGFloat) -> some View {
-        if width >= 1080 {
-            // Mac/iPad largo: Orçamento | Anel | Contas, alturas iguais.
+        if width >= 900 {
+            // Anel grande e legenda larga: centro do círculo com
+            // área de texto maior e percentual ao lado do valor.
             HStack(alignment: .top, spacing: DS.space4) {
-                budgetCard.frame(maxWidth: .infinity)
-                donutCard(donutSize: width >= 1280 ? 176 : 144,
+                donutCard(donutSize: width >= 1080 ? 192 : 160,
+                          legendMinWidth: width >= 1080 ? 220 : 200,
                           legendRowHeight: 36).frame(maxWidth: .infinity)
                 accountsCard.frame(maxWidth: .infinity)
             }
             .frame(height: rowOneHeight)
-            HStack(alignment: .top, spacing: DS.space4) {
-                billsCard.frame(maxWidth: .infinity)
-                recentCard.frame(maxWidth: .infinity)
-            }
-            .frame(height: rowTwoHeight)
+            billsAndRecentRow
         } else if width >= 680 {
-            HStack(alignment: .top, spacing: DS.space4) {
-                budgetCard.frame(maxWidth: .infinity)
-                donutCard(donutSize: 144, legendRowHeight: 36).frame(maxWidth: .infinity)
-            }
-            .frame(height: rowOneHeight)
-            HStack(alignment: .top, spacing: DS.space4) {
-                accountsCard.frame(maxWidth: .infinity)
-                billsCard.frame(maxWidth: .infinity)
-            }
-            .frame(height: rowTwoHeight)
-            recentCard.frame(height: rowTwoHeight)
+            // Largura média: despesas e contas em largura total,
+            // um card por fileira, sem legenda espremida ao lado
+            // do anel; contas a pagar e recentes seguem em dupla.
+            donutCard(donutSize: 192, legendMinWidth: 220,
+                      legendRowHeight: 36).frame(height: rowOneHeight)
+            accountsCard.frame(height: rowOneHeight)
+            billsAndRecentRow
         } else {
-            budgetCard.frame(height: rowOneHeight)
-            donutCard(donutSize: 144, legendRowHeight: 36).frame(height: rowOneHeight)
+            donutCard(donutSize: 152, legendMinWidth: 196,
+                      legendRowHeight: 34).frame(height: donutPhoneHeight)
             accountsCard.frame(height: rowOneHeight)
             billsCard.frame(height: rowTwoHeight)
             recentCard.frame(height: rowTwoHeight)
         }
     }
 
-    // MARK: Cabeçalho (data, título, saudação, ações)
+    private var billsAndRecentRow: some View {
+        HStack(alignment: .top, spacing: DS.space4) {
+            billsCard.frame(maxWidth: .infinity)
+            recentCard.frame(maxWidth: .infinity)
+        }
+        .frame(height: rowTwoHeight)
+    }
+
+    // MARK: Herói + grade de métricas (forma da referência)
+
+    /// Largo: herói à esquerda, grade 2×2 à direita, mesma altura.
+    /// Estreito: herói empilhado e métricas em 2 colunas.
+    @ViewBuilder
+    private func heroAndMetrics(width: CGFloat) -> some View {
+        if width >= 1080 {
+            HStack(alignment: .top, spacing: DS.space4) {
+                heroCard(width: width).frame(maxWidth: .infinity)
+                metricGrid.frame(maxWidth: .infinity)
+            }
+            .frame(height: 352)
+        } else {
+            heroCard(width: width)
+            metricGrid.frame(height: 352)
+        }
+    }
+
+    /// Grade 2×2 só em verde e grafite da paleta: entradas,
+    /// orçamento e investimentos em verde; saídas em grafite
+    /// (secondaryText, legível no claro e no escuro). Sem âmbar
+    /// nos quatro cards — nem como sinal de atenção.
+    private var metricGrid: some View {
+        VStack(spacing: DS.space4) {
+            HStack(spacing: DS.space4) {
+                MetricCard(label: "Entradas", icon: "arrow.up.right",
+                           value: monthIncome, caption: "Total do mês",
+                           hidden: hideValues,
+                           iconColor: Theme.accentText,
+                           progress: monthIncome + monthExpensesTotal > 0
+                               ? monthIncome / (monthIncome + monthExpensesTotal)
+                               : nil,
+                           progressColor: Theme.vividGreen) {
+                    navigate(.expenses)
+                }
+                MetricCard(label: "Saídas", icon: "arrow.down.right",
+                           value: monthExpensesTotal, caption: "Total do mês",
+                           hidden: hideValues,
+                           iconColor: Theme.secondaryText,
+                           progress: monthIncome + monthExpensesTotal > 0
+                               ? monthExpensesTotal / (monthIncome + monthExpensesTotal)
+                               : nil,
+                           progressColor: Theme.secondaryText) {
+                    navigate(.expenses)
+                }
+            }
+            HStack(spacing: DS.space4) {
+                budgetMetricCard
+                MetricCard(label: "Investimentos", icon: "arrow.up.right",
+                           value: investedTotal, caption: "Saldo investido",
+                           hidden: hideValues,
+                           iconColor: Theme.accentText,
+                           progress: investedTotal > 0 ? 1 : nil,
+                           progressColor: Theme.vividGreen) {
+                    navigate(.investments)
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    // MARK: Orçamento no card menor da grade (único da tela)
+
+    /// Mesmo desenho do MetricCard (rótulo, tile de ícone, valor
+    /// grande, barra fina), com o conteúdo do antigo card largo
+    /// em forma compacta: meta como valor principal, percentual
+    /// restante ao lado, utilizado e restante em linha própria e
+    /// barra mais fina (4, contra 6 do MetricCard). Toque abre o
+    /// editor da meta, como antes.
+    private var budgetMetricCard: some View {
+        Button {
+            showingBudgetEditor = true
+        } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center, spacing: DS.space3) {
+                    Text("Orçamento do mês")
+                        .font(DS.secondary.weight(.medium))
+                        .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(1)
+                    Spacer(minLength: DS.space2)
+                    Image(systemName: "banknote.fill")
+                        .font(DS.iconFontS)
+                        .foregroundStyle(budgetAccentColor)
+                        .frame(width: 36, height: 36)
+                        .background(budgetAccentColor.opacity(
+                            colorScheme == .dark
+                                ? (budgetHovering ? 0.32 : 0.18)
+                                : (budgetHovering ? 0.24 : 0.12)),
+                            in: RoundedRectangle(cornerRadius: DS.radiusS,
+                                                 style: .continuous))
+                        .scaleEffect(budgetHovering && !reduceMotion ? 1.08 : 1)
+                        .accessibilityHidden(true)
+                }
+                Spacer(minLength: 0)
+                HStack(alignment: .firstTextBaseline, spacing: DS.space2) {
+                    MoneyText(value: monthlyBudget, hidden: hideValues)
+                        .font(Font.system(size: 28, weight: .heavy))
+                        .tracking(-0.5)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                    Text(budgetRemainingPercentText)
+                        .font(DS.caption.weight(.semibold))
+                        .foregroundStyle(budgetAccentColor)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                budgetDetail
+                    .padding(.top, DS.space1)
+                ThinProgressBar(fraction: budgetFraction,
+                                color: budgetBarColor,
+                                hidden: hideValues, height: 4)
+                    .padding(.top, DS.space2)
+            }
+            .padding(DS.cardPadding)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: .topLeading)
+            .glassCard()
+            .contentShape(RoundedRectangle(cornerRadius: DS.cardRadius,
+                                           style: .continuous))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
+                       value: budgetHovering)
+            .onHover { budgetHovering = $0 }
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(budgetAccessibilityLabel)
+        .accessibilityHint(monthlyBudget > 0
+                           ? "Toque para editar a meta"
+                           : "Toque para definir a meta")
+    }
+
+    /// Utilizado e restante: uma linha na largura larga; na
+    /// largura estreita, uma linha para cada valor, com o nome à
+    /// esquerda e o valor à direita, sem redução de fonte.
+    private var budgetDetail: some View {
+        ViewThatFits(in: .horizontal) {
+            Text("Utilizado \(money(monthExpensesTotal, hidden: hideValues)) · Restante \(budgetRemainingText)")
+                .font(DS.caption.weight(.semibold))
+                .foregroundStyle(Theme.secondaryText)
+                .monospacedDigit()
+                .lineLimit(1)
+            VStack(alignment: .leading, spacing: DS.space1) {
+                budgetDetailRow(label: "Utilizado", value: monthExpensesTotal)
+                budgetDetailRow(label: "Restante",
+                                value: monthlyBudget > 0 ? budgetRemaining : nil)
+            }
+        }
+    }
+
+    private func budgetDetailRow(label: String, value: Double?) -> some View {
+        HStack(spacing: DS.space2) {
+            Text(label)
+                .font(DS.caption)
+                .foregroundStyle(Theme.secondaryText)
+                .lineLimit(1)
+            Spacer(minLength: DS.space2)
+            if let value {
+                MoneyText(value: value, hidden: hideValues)
+                    .font(DS.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } else {
+                Text("—")
+                    .font(DS.caption.weight(.semibold))
+                    .foregroundStyle(Theme.secondaryText)
+            }
+        }
+    }
+
+    private var budgetRemainingText: String {
+        monthlyBudget > 0 ? money(budgetRemaining, hidden: hideValues) : "—"
+    }
+
+    private var budgetOver: Bool {
+        monthlyBudget > 0 && monthExpensesTotal > monthlyBudget
+    }
+
+    /// Percentual que falta da meta; acima da meta, o percentual
+    /// do excesso. Oculto não revela proporção.
+    private var budgetRemainingPercentText: String {
+        if hideValues { return "••% restante" }
+        guard monthlyBudget > 0 else { return "Meta não definida" }
+        if budgetOver {
+            let excess = (monthExpensesTotal - monthlyBudget) / monthlyBudget * 100
+            return excess < 0.5
+                ? "<1% acima da meta"
+                : "\(Int(excess.rounded()))% acima da meta"
+        }
+        let remaining = budgetRemaining / monthlyBudget * 100
+        if remaining > 0 && remaining < 0.5 { return "<1% restante" }
+        return "\(Int(remaining.rounded()))% restante"
+    }
+
+    /// Verde no uso normal; grafite discreto acima da meta, sem
+    /// âmbar e sem vermelho (vermelho vivo é só destrutivo).
+    private var budgetAccentColor: Color {
+        budgetOver && !hideValues ? Theme.secondaryText : Theme.accentText
+    }
+    private var budgetBarColor: Color {
+        budgetOver && !hideValues ? Theme.secondaryText : Theme.vividGreen
+    }
+
+    private var budgetAccessibilityLabel: String {
+        if hideValues {
+            return monthlyBudget > 0
+                ? "Orçamento do mês, valores ocultos. Meta definida"
+                : "Orçamento do mês, valores ocultos. Meta não definida"
+        }
+        guard monthlyBudget > 0 else {
+            return "Orçamento do mês, meta não definida. "
+                + "Utilizado \(money(monthExpensesTotal, hidden: false))"
+        }
+        return "Orçamento do mês: meta \(money(monthlyBudget, hidden: false)), "
+            + "utilizado \(money(monthExpensesTotal, hidden: false)), "
+            + "restante \(money(budgetRemaining, hidden: false)). "
+            + budgetRemainingPercentText
+    }
+
+    // MARK: Cabeçalho do mockup (breadcrumb, mês, ações)
 
     @ViewBuilder
     private func header(width: CGFloat) -> some View {
-        if width >= 680 {
-            HStack(alignment: .top, spacing: DS.space4) {
-                headerTexts
+        VStack(alignment: .leading, spacing: DS.space3) {
+            HStack(alignment: .center, spacing: DS.space2) {
+                Breadcrumb(current: "Visão geral")
                 Spacer(minLength: DS.space2)
-                VStack(alignment: .trailing, spacing: DS.space2) {
-                    HStack(spacing: DS.space2) {
-                        headerIconButtons
-                        newTransactionButton
-                    }
+                if width >= 680 {
                     MonthSelector(monthOffset: $monthOffset,
                                   text: displayedDate.monthYearText)
-                }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: DS.space3) {
-                headerTexts
-                HStack(spacing: DS.space2) {
+                    hideValuesButton
+                    themeToggleButton
                     newTransactionButton
-                    headerIconButtons
                 }
-                MonthSelector(monthOffset: $monthOffset,
-                              text: displayedDate.monthYearText)
+            }
+            headerTexts(width: width)
+            if width < 680 {
+                // iPhone: cápsula do mês com ocultar valores e
+                // tema ao lado; nova transação na linha seguinte.
+                // Em largura mínima os dois círculos descem para a
+                // linha da nova transação — nada estoura a tela.
+                HStack(spacing: DS.space2) {
+                    MonthSelector(monthOffset: $monthOffset,
+                                  text: displayedDate.monthYearText)
+                    Spacer(minLength: DS.space2)
+                    if width >= 360 {
+                        hideValuesButton
+                        themeToggleButton
+                    }
+                }
+                HStack(spacing: DS.space2) {
+                    if width < 360 {
+                        hideValuesButton
+                        themeToggleButton
+                    }
+                    Spacer(minLength: 0)
+                    newTransactionButton
+                }
             }
         }
     }
 
-    private var headerTexts: some View {
+    private func headerTexts(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: DS.space1) {
-            Text(todayText)
-                .font(DS.secondary)
-                .foregroundStyle(Theme.secondaryText)
-                .lineLimit(1)
-            Text("Visão geral").screenTitleStyle().lineLimit(1)
-            Text(userName.isEmpty
-                 ? "\(greeting). Aqui está o resumo do seu mês."
-                 : "\(greeting), \(userName). Aqui está o resumo do seu mês.")
-                .secondaryStyle()
-                .lineLimit(1)
+            Eyebrow(text: displayedDate.monthYearText)
+            Text("Visão financeira").screenTitleStyle().lineLimit(1)
                 .minimumScaleFactor(0.8)
+            HStack(alignment: .center, spacing: DS.space3) {
+                Text("Veja como estão suas finanças neste mês.")
+                    .secondaryStyle()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: DS.space2)
+                if width >= 680 {
+                    HStack(spacing: DS.space2) {
+                        Circle().fill(Theme.vividGreen)
+                            .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
+                        Text("Dados atualizados agora")
+                            .font(DS.secondary)
+                            .foregroundStyle(Theme.secondaryText)
+                            .lineLimit(1)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
         }
     }
 
-    @ViewBuilder
-    private var headerIconButtons: some View {
-        headerIconButton("calendar",
-                         label: showingCalendar ? "Fechar calendário" : "Abrir calendário do mês") {
-            withAnimation(.snappy) { showingCalendar.toggle() }
+    /// Botões circulares do topo, lado a lado junto ao seletor de
+    /// mês: ocultar valores e tema claro/escuro, mesmo formato
+    /// (44, círculo, borda fina, hover verde). Ocultar valores tem
+    /// um lugar só na tela — aqui, fora do card herói. Calendário
+    /// e transferir vivem nos cards a que pertencem; o relatório
+    /// vive no cabeçalho do card de despesas por categoria.
+    private var hideValuesButton: some View {
+        Button {
+            hideValues.toggle()
+        } label: {
+            Image(systemName: hideValues ? "eye.slash.fill" : "eye.fill")
+                .font(DS.iconFont)
+                .foregroundStyle(Color.primary)
+                .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
+                .background(Theme.surfaceFill, in: Circle())
+                .overlay(Circle().strokeBorder(
+                    hideHovering ? Theme.vividGreen.opacity(0.45)
+                                 : Theme.surfaceStroke,
+                    lineWidth: DS.hairline))
+                .scaleEffect(hideHovering && !reduceMotion ? 1.05 : 1)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
+                           value: hideHovering)
+                .contentShape(Circle())
         }
-        headerIconButton("arrow.left.arrow.right", label: "Transferir") {
-            showingTransfer = true
-        }
-        headerIconButton("doc.text", label: "Relatório do mês") {
-            showingReport = true
-        }
+        .buttonStyle(PressScaleButtonStyle())
+        .onHover { hideHovering = $0 }
+        .accessibilityLabel(hideValues ? "Mostrar valores" : "Ocultar valores")
     }
+
+    private var themeToggleButton: some View { ThemeToggleButton() }
 
     private var newTransactionButton: some View {
         Button {
@@ -278,74 +540,63 @@ struct OverviewView: View {
         } label: {
             Label("Nova transação", systemImage: "plus")
                 .font(DS.button)
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.graphite)
                 .padding(.horizontal, DS.space4)
                 .frame(minHeight: DS.buttonHeight)
-                .background(Theme.mainGradient,
+                .background(Theme.vividGreen,
                             in: RoundedRectangle(cornerRadius: DS.radiusM,
                                                  style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
                                                style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Nova transação")
     }
 
-    private func headerIconButton(_ icon: String, label: String,
-                                  action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(DS.iconFont)
-                .foregroundStyle(Theme.accentText)
-                .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
-                .background(Theme.surfaceFill,
-                            in: RoundedRectangle(cornerRadius: DS.radiusM,
-                                                 style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: DS.radiusM,
-                                          style: .continuous)
-                    .strokeBorder(Theme.surfaceStroke, lineWidth: DS.hairline))
-                .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
-                                               style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-    }
-
-    // MARK: Hero (saldo total, variação do mês, árvore grande)
+    // MARK: Herói do mockup (saldo do mês, frase, barra, árvore)
 
     private func heroCard(width: CGFloat) -> some View {
+        // Proporção do mockup: card de 352 de altura no largo, texto
+        // à esquerda com respiro de 32, árvore grande encostada na
+        // direita e na base, ocupando a altura inteira do card,
+        // com brilho verde atrás da copa e chão luminoso na base.
         let wide = width >= 680
-        return Group {
-            if wide {
-                HStack(alignment: .center, spacing: DS.space4) {
-                    VStack(alignment: .leading, spacing: DS.space4) {
-                        heroTexts(wide: true)
-                        Spacer(minLength: 0)
-                        heroButtons
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    heroTree(size: 248)
-                }
-                .frame(minHeight: 304, maxHeight: 304)
-            } else {
-                VStack(alignment: .leading, spacing: DS.space4) {
-                    HStack(alignment: .center, spacing: DS.space3) {
-                        heroTexts(wide: false)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        heroTree(size: 128)
-                    }
-                    heroButtons
-                }
-                .frame(minHeight: 256, maxHeight: 256)
-            }
+        let cardHeight: CGFloat = wide ? 352 : 304
+        return ZStack(alignment: .leading) {
+            // Fundo: verde profundo à esquerda, grafite à direita,
+            // brilho radial atrás da copa e vinheta na base.
+            LinearGradient(
+                stops: [
+                    .init(color: Color(red: 0.016, green: 0.106, blue: 0.055),
+                          location: 0),
+                    .init(color: Theme.deepGreen.opacity(0.85), location: 0.42),
+                    .init(color: Theme.graphite, location: 0.78),
+                    .init(color: Theme.trueBlack, location: 1)
+                ],
+                startPoint: .leading, endPoint: .trailing)
+            RadialGradient(
+                colors: [Theme.vividGreen.opacity(0.34), Color.clear],
+                center: UnitPoint(x: 0.80, y: 0.38),
+                startRadius: 0, endRadius: cardHeight * 0.72)
+            LinearGradient(
+                colors: [Color.clear, Color.black.opacity(0.38)],
+                startPoint: .center, endPoint: .bottom)
+
+            // Árvore realista em altura total, encostada na direita,
+            // com a borda esquerda fundida no gradiente do card.
+            heroTree(width: wide ? 560 : 380, height: cardHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: .trailing)
+
+            heroTexts(wide: wide)
+                .padding(.leading, DS.space8)
+                .padding(.trailing, DS.space6)
+                .frame(maxWidth: wide ? 340 : 252, alignment: .leading)
         }
-        .padding(DS.space6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(colors: [Theme.deepGreen, Theme.graphite],
-                           startPoint: .topLeading, endPoint: .bottomTrailing),
-            in: RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
-        )
+        .frame(maxWidth: .infinity)
+        .frame(height: cardHeight)
+        .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius,
+                                    style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: DS.cardRadius, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.14), lineWidth: DS.hairline)
@@ -354,270 +605,116 @@ struct OverviewView: View {
     }
 
     private func heroTexts(wide: Bool) -> some View {
-        VStack(alignment: .leading, spacing: DS.space2) {
+        VStack(alignment: .leading, spacing: DS.space4) {
             HStack(spacing: DS.space2) {
-                Image(systemName: hideValues ? "eye.slash" : "eye")
-                    .font(DS.iconFontS)
+                Circle().fill(Theme.vividGreen)
+                    .frame(width: 8, height: 8)
                     .accessibilityHidden(true)
-                Text("Saldo total")
-                    .font(DS.secondary.weight(.medium))
+                Text("SALDO DO MÊS")
+                    .font(DS.caption.weight(.bold))
+                    .tracking(1.8)
             }
-            .foregroundStyle(Color.white.opacity(0.78))
-            MoneyText(value: totalBalance, hidden: hideValues)
-                .font(wide ? DS.valueDisplay : DS.valueLarge)
+            .foregroundStyle(Color.white.opacity(0.80))
+            MoneyText(value: netMonth, hidden: hideValues)
+                .font(Font.system(size: wide ? 52 : 40, weight: .heavy))
+                .tracking(-1)
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
-                .frame(height: wide ? 56 : 44, alignment: .leading)
-            monthVariationChip
-        }
-    }
-
-    private var heroButtons: some View {
-        HStack(spacing: DS.space3) {
-            Button {
-                showingNewTransaction = true
-            } label: {
-                Text("Adicionar valor")
-                    .font(DS.button)
-                    .foregroundStyle(Theme.deepGreen)
-                    .padding(.horizontal, DS.space4)
-                    .frame(minHeight: DS.buttonHeight)
-                    .background(Color.white,
-                                in: RoundedRectangle(cornerRadius: DS.radiusM,
-                                                     style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
-                                                   style: .continuous))
-            }
-            .buttonStyle(.plain)
-            Button {
-                hideValues.toggle()
-            } label: {
-                Label(hideValues ? "Mostrar saldo" : "Ocultar saldo",
-                      systemImage: hideValues ? "eye" : "eye.slash")
-                    .font(DS.button)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, DS.space4)
-                    .frame(minHeight: DS.buttonHeight)
-                    .background(Color.white.opacity(0.10),
-                                in: RoundedRectangle(cornerRadius: DS.radiusM,
-                                                     style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: DS.radiusM,
-                                              style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.28),
-                                      lineWidth: DS.hairline))
-                    .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
-                                                   style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(hideValues ? "Mostrar saldo" : "Ocultar saldo")
-        }
-    }
-
-    /// Árvore do saldo com brilho verde atrás, como no mockup. No
-    /// modo privacidade fica neutra e borrada, sem revelar o sinal.
-    private func heroTree(size: CGFloat) -> some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Theme.vividGreen.opacity(0.32), Color.clear],
-                    center: .center, startRadius: 0, endRadius: size * 0.55))
-                .frame(width: size * 1.1, height: size * 1.1)
-                .accessibilityHidden(true)
-            TreeView(seed: 0,
-                     health: hideValues ? 0.5 : treeHealth,
-                     animated: !reduceMotion)
-                .frame(width: size, height: size)
-                .blur(radius: hideValues ? 6 : 0)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.8),
-                           value: treeHealth)
-        }
-        .frame(width: size, height: size)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(hideValues
-            ? "Árvore do saldo, valores ocultos"
-            : "Árvore do saldo total \(money(totalBalance, hidden: false))")
-    }
-
-    /// Chip da variação do mês (receitas − despesas). Oculto não
-    /// mostra valor nem sinal.
-    private var monthVariationChip: some View {
-        HStack(spacing: DS.space1) {
-            if hideValues {
-                Image(systemName: "eye.slash").font(DS.iconFontS)
-                Text("Valores ocultos")
-            } else {
-                Image(systemName: netMonth >= 0
-                      ? "arrow.up.right" : "arrow.down.right")
-                    .font(DS.iconFontS)
-                Text("\(netMonth >= 0 ? "+" : "−") \(money(abs(netMonth), hidden: false)) em \(monthName)")
-                    .monospacedDigit()
-            }
-        }
-        .font(DS.chip)
-        .foregroundStyle(hideValues ? Color.white.opacity(0.78) : Theme.vividGreen)
-        .padding(.horizontal, DS.space3)
-        .frame(minHeight: 32)
-        .background(Color.white.opacity(0.10), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16),
-                                        lineWidth: DS.hairline))
-        .lineLimit(1)
-        .accessibilityLabel(hideValues
-            ? "Variação do mês oculta"
-            : "Variação de \(monthName): \(money(netMonth, hidden: false))")
-    }
-
-    // MARK: Orçamento do mês (blocos Pago × Pendente, como no mockup)
-
-    private var budgetCard: some View {
-        let paid = monthExpensesTotal
-        let pending = pendingPay
-        let total = paid + pending
-        return VStack(alignment: .leading, spacing: DS.space4) {
-            CardHeader(title: "Orçamento do mês",
-                       subtitle: displayedDate.monthYearText) {
-                Button(monthlyBudget > 0 ? "Editar meta" : "Definir meta") {
-                    showingBudgetEditor = true
-                }
-                .tertiaryButton()
-            }
-            budgetBlocks(paid: paid, pending: pending)
-            HStack(alignment: .top, spacing: DS.space4) {
-                budgetLegend(label: "Pago", value: paid,
-                             percent: total > 0 ? paid / total : 0,
-                             color: Theme.vividGreen)
-                budgetLegend(label: "Pendente", value: pending,
-                             percent: total > 0 ? pending / total : 0,
-                             color: Theme.secondaryText)
-            }
-            Spacer(minLength: 0)
-            RowDivider()
-            HStack(spacing: DS.space3) {
-                Text(monthlyBudget > 0
-                     ? "Meta de \(money(monthlyBudget, hidden: hideValues))"
-                     : "Meta não definida")
-                    .secondaryStyle()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: DS.space2)
-                if monthlyBudget > 0 && !hideValues {
-                    if total <= monthlyBudget {
-                        Label("No ritmo", systemImage: "checkmark")
-                            .font(DS.secondary.weight(.semibold))
-                            .foregroundStyle(Theme.accentText)
-                    } else {
-                        Label("Acima da meta", systemImage: "exclamationmark")
-                            .font(DS.secondary.weight(.semibold))
-                            .foregroundStyle(Theme.dangerText)
-                    }
-                }
-            }
-            .frame(minHeight: 24)
-        }
-        .padding(DS.cardPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassCard()
-    }
-
-    /// Blocos proporcionais Pago (verde) e Pendente (grafite), com o
-    /// rótulo dentro do bloco. Sem movimento, um bloco neutro só.
-    private func budgetBlocks(paid: Double, pending: Double) -> some View {
-        GeometryReader { geo in
-            let total = paid + pending
-            if total <= 0 {
-                Text("Sem movimento neste mês")
-                    .font(DS.secondary.weight(.medium))
-                    .foregroundStyle(Theme.secondaryText)
-                    .padding(DS.space3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity,
-                           alignment: .bottomLeading)
-                    .background(Theme.surfaceFill,
-                                in: RoundedRectangle(cornerRadius: DS.radiusM,
-                                                     style: .continuous))
-            } else {
-                let gap: CGFloat = paid > 0 && pending > 0 ? DS.space2 : 0
-                let available = geo.size.width - gap
-                let paidWidth = paid > 0
-                    ? min(max(available * paid / total, 64), available)
-                    : 0
-                HStack(spacing: gap) {
-                    if paid > 0 {
-                        budgetBlock(label: "Pago", width: paidWidth,
-                                    fill: LinearGradient(
-                                        colors: [Theme.deepGreen, Theme.vividGreen],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing),
-                                    textColor: .white)
-                    }
-                    if pending > 0 {
-                        budgetBlock(label: "Pendente",
-                                    width: available - paidWidth,
-                                    fill: LinearGradient(
-                                        colors: [Theme.graphite, Theme.graphite],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing),
-                                    textColor: Color.white.opacity(0.85))
-                    }
-                }
-                .blur(radius: hideValues ? 5 : 0)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.35),
-                           value: hideValues)
-            }
-        }
-        .frame(height: 96)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(hideValues
-            ? "Orçamento do mês com valores ocultos"
-            : "Pago \(money(paid, hidden: false)), pendente \(money(pending, hidden: false))")
-    }
-
-    private func budgetBlock(label: String, width: CGFloat,
-                             fill: LinearGradient, textColor: Color) -> some View {
-        Text(label)
-            .font(DS.secondary.weight(.semibold))
-            .foregroundStyle(textColor)
-            .lineLimit(1)
-            .padding(.leading, DS.space3)
-            .padding(.bottom, DS.space3)
-            .frame(width: width, height: 96, alignment: .bottomLeading)
-            .background(fill,
-                        in: RoundedRectangle(cornerRadius: DS.radiusM,
-                                             style: .continuous))
-            .clipped()
-    }
-
-    private func budgetLegend(label: String, value: Double,
-                              percent: Double, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: DS.space1) {
-            HStack(spacing: DS.space2) {
-                Circle().fill(color).frame(width: 10, height: 10)
-                    .accessibilityHidden(true)
-                Text(label).font(DS.secondary)
-                    .foregroundStyle(Theme.secondaryText)
-            }
-            HStack(spacing: DS.space2) {
-                MoneyText(value: value, hidden: hideValues)
-                    .font(DS.cardTitleStrong)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(hideValues ? "••%" : "\(Int((percent * 100).rounded()))%")
+                .frame(height: wide ? 60 : 48, alignment: .leading)
+            VStack(alignment: .leading, spacing: DS.space3) {
+                Text(heroPhrase)
                     .font(DS.secondary)
-                    .foregroundStyle(Theme.secondaryText)
-                    .monospacedDigit()
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .lineLimit(1)
+                ThinProgressBar(
+                    fraction: heroFraction,
+                    color: !hideValues && netMonth < 0
+                        ? Theme.dangerText : Theme.vividGreen,
+                    hidden: hideValues, height: 6,
+                    trackColor: Color.white.opacity(0.18))
+                    .frame(maxWidth: wide ? 300 : 208)
+                HStack(spacing: DS.space2) {
+                    Text("Entradas:")
+                        .foregroundStyle(Color.white.opacity(0.72))
+                    MoneyText(value: monthIncome, hidden: hideValues)
+                        .foregroundStyle(.white)
+                    Text("•").foregroundStyle(Color.white.opacity(0.5))
+                        .accessibilityHidden(true)
+                    Text("Saídas:")
+                        .foregroundStyle(Color.white.opacity(0.72))
+                    MoneyText(value: monthExpensesTotal, hidden: hideValues)
+                        .foregroundStyle(Theme.vividGreen)
+                }
+                .font(Font.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(hideValues
+                    ? "Entradas e saídas ocultas"
+                    : "Entradas \(money(monthIncome, hidden: false)), saídas \(money(monthExpensesTotal, hidden: false))")
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+    }
+
+    /// Frase de estado do herói. Oculto não revela o sinal.
+    private var heroPhrase: String {
+        if hideValues { return "Valores ocultos." }
+        if netMonth > 0 { return "Saldo positivo neste mês." }
+        if netMonth < 0 { return "Saldo negativo neste mês." }
+        return "Saldo zerado neste mês."
+    }
+
+    /// Árvore do saldo: imagem realista conforme o sinal do saldo
+    /// total (cheia no positivo, rala no zero, seca no negativo),
+    /// altura total do card e borda esquerda fundida no gradiente.
+    /// No modo privacidade usa sempre a cheia, borrada e escurecida,
+    /// sem revelar o sinal.
+    private func heroTree(width: CGFloat, height: CGFloat) -> some View {
+        let asset = hideValues || totalBalance > 0 ? "TreeHealthy"
+            : totalBalance < 0 ? "TreeDry" : "TreeSparse"
+        return Image(asset)
+            .resizable()
+            .scaledToFill()
+            .frame(width: width, height: height)
+            .clipped()
+            .blur(radius: hideValues ? 18 : 0)
+            .overlay(hideValues ? Color.black.opacity(0.35) : Color.clear)
+            .mask(
+                LinearGradient(
+                    stops: [.init(color: .clear, location: 0),
+                            .init(color: .black, location: 0.38),
+                            .init(color: .black, location: 1)],
+                    startPoint: .leading, endPoint: .trailing))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6),
+                       value: asset)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(hideValues
+                ? "Árvore do saldo, valores ocultos"
+                : "Árvore do saldo total \(money(totalBalance, hidden: false))")
     }
 
     // MARK: Despesas por categoria (anel 3D/plano na Visão geral)
 
-    private func donutCard(donutSize: CGFloat, legendRowHeight: CGFloat) -> some View {
+    /// Relatório do mês realocado do antigo card largo de
+    /// orçamento para este cabeçalho, um lugar só, ao lado da
+    /// alternância 3D/plano. O tile decorativo do cabeçalho sai
+    /// para o título manter a largura: o botão do relatório ocupa
+    /// o mesmo formato de tile.
+    private func donutCard(donutSize: CGFloat, legendMinWidth: CGFloat,
+                           legendRowHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: DS.space4) {
             CardHeader(title: "Despesas por categoria",
                        subtitle: displayedDate.monthYearText) {
-                DonutModeToggle(is3D: $donut3D)
+                HStack(spacing: DS.space2) {
+                    CardIconButton(icon: "doc.text",
+                                   label: "Relatório do mês") {
+                        showingReport = true
+                    }
+                    DonutModeToggle(is3D: $donut3D)
+                }
             }
             if donutSlices.isEmpty {
                 // Estado vazio discreto: anel pequeno e fino no
@@ -633,7 +730,7 @@ struct OverviewView: View {
                             .foregroundStyle(Theme.secondaryText)
                             .accessibilityHidden(true)
                     }
-                    .frame(width: 112, height: 112)
+                    .frame(width: 128, height: 128)
                     Text("Sem despesas neste mês")
                         .secondaryStyle()
                     Text("Lance uma despesa para ver as categorias aqui.")
@@ -643,16 +740,21 @@ struct OverviewView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: .combine)
             } else {
+                // Legenda completa e legível: categoria, valor e
+                // percentual em cada linha. Centro do anel só com
+                // rótulo e valor (ou percentual da fatia em
+                // destaque): sem a linha "em mês", que já está no
+                // subtítulo do card e no rodapé, o texto central
+                // ganha respiro também no modo 3D.
                 BudgetDonutView(
                     slices: donutSlices,
                     total: monthExpensesTotal,
                     hidden: hideValues,
                     is3D: $donut3D,
                     donutSize: donutSize,
-                    legendMinWidth: 104,
+                    legendMinWidth: legendMinWidth,
                     legendRowHeight: legendRowHeight,
-                    showLegendPercent: false,
-                    centerSubtitle: "em \(monthName)"
+                    showLegendPercent: true
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -678,17 +780,24 @@ struct OverviewView: View {
 
     private var accountsCard: some View {
         VStack(alignment: .leading, spacing: DS.space4) {
-            CardHeader(title: "Contas", subtitle: "Saldos por conta") {
-                Button {
-                    navigate(.accounts)
-                } label: {
-                    HStack(spacing: DS.space1) {
-                        Text("Ver todas")
-                        Image(systemName: "chevron.down").font(DS.iconFontS)
+            CardHeader(title: "Contas", icon: "wallet.pass.fill",
+                       subtitle: "Saldos por conta") {
+                HStack(spacing: DS.space2) {
+                    CardIconButton(icon: "arrow.left.arrow.right",
+                                   label: "Transferir entre contas") {
+                        showingTransfer = true
                     }
+                    Button {
+                        navigate(.accounts)
+                    } label: {
+                        HStack(spacing: DS.space1) {
+                            Text("Ver todas")
+                            Image(systemName: "chevron.down").font(DS.iconFontS)
+                        }
+                    }
+                    .tertiaryButton()
+                    .accessibilityLabel("Ver todas as contas")
                 }
-                .tertiaryButton()
-                .accessibilityLabel("Ver todas as contas")
             }
             VStack(spacing: 0) {
                 if accounts.isEmpty {
@@ -758,13 +867,19 @@ struct OverviewView: View {
 
     private var billsCard: some View {
         VStack(alignment: .leading, spacing: DS.space4) {
-            CardHeader(title: "Contas a pagar",
+            CardHeader(title: "Contas a pagar", icon: "calendar.badge.clock",
                        subtitle: "Próximos vencimentos") {
-                if unpaidBills.isEmpty {
-                    StatusChip(text: "Em dia", icon: "checkmark")
-                } else {
-                    StatusChip(text: unpaidBills.count == 1
-                               ? "1 pendente" : "\(unpaidBills.count) pendentes")
+                HStack(spacing: DS.space2) {
+                    CardIconButton(icon: "calendar",
+                                   label: "Abrir calendário do mês") {
+                        showingCalendar = true
+                    }
+                    if unpaidBills.isEmpty {
+                        StatusChip(text: "Em dia", icon: "checkmark")
+                    } else {
+                        StatusChip(text: unpaidBills.count == 1
+                                   ? "1 pendente" : "\(unpaidBills.count) pendentes")
+                    }
                 }
             }
             VStack(spacing: 0) {
@@ -810,7 +925,7 @@ struct OverviewView: View {
                 .frame(maxWidth: .infinity, minHeight: 32)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel("Ver todas as contas a pagar")
         }
         .padding(DS.cardPadding)
@@ -847,7 +962,7 @@ struct OverviewView: View {
                     .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel("Marcar \(bill.name) como paga")
         }
         .frame(height: 48)
@@ -886,7 +1001,8 @@ struct OverviewView: View {
 
     private var recentCard: some View {
         VStack(alignment: .leading, spacing: DS.space4) {
-            CardHeader(title: "Transações recentes", subtitle: "Últimos lançamentos") {
+            CardHeader(title: "Transações recentes", icon: "list.bullet",
+                       subtitle: "Últimos lançamentos") {
                 Button {
                     navigate(.expenses)
                 } label: {
@@ -1027,346 +1143,107 @@ struct MoneyText: View {
     }
 }
 
-// MARK: - Árvore do saldo (SwiftUI puro, procedural)
-
-/// Árvore cuja copa reflete a saúde do saldo da conta: saldo
-/// positivo alto = copa maior e densa, com frutos sutis; saldo
-/// pequeno = brotos; saldo <= 0 = galhos secos, poucas folhas
-/// marrons caindo e chão seco. Cada conta tem sua árvore (seed).
-/// A transição de saúde é animada (folhas nascem/caem) e as folhas
-/// balançam de leve; com Reduce Motion, tudo estático. É um sinal
-/// gentil, não um julgamento: sem vermelho agressivo.
-struct TreeView: View, Animatable {
-    let seed: Int
-    var health: Double
-    let animated: Bool
-    @Environment(\.colorScheme) private var colorScheme
-
-    var animatableData: Double {
-        get { health }
-        set { health = newValue }
-    }
-
-    var body: some View {
-        if animated {
-            // Canvas pequeno (104x112): redesenho a 15 fps é barato.
-            TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { timeline in
-                canvas(phase: timeline.date.timeIntervalSinceReferenceDate)
-            }
-        } else {
-            canvas(phase: 0)
-        }
-    }
-
-    private func canvas(phase: TimeInterval) -> some View {
-        Canvas { context, size in
-            TreeRenderer(seed: seed, health: health,
-                         dark: colorScheme == .dark)
-                .draw(in: &context, size: size, phase: animated ? phase : 0)
-        }
-    }
-}
-
-/// Gerador pseudoaleatório determinístico (mesma árvore por seed).
-private struct SeededRandom {
-    var state: UInt64
-    init(seed: Int) {
-        state = UInt64(bitPattern: Int64(seed &* 2_654_435_761 + 97)) | 1
-    }
-    mutating func next() -> Double {
-        state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-        return Double((state >> 33) & 0xFF_FFFF) / Double(0x100_0000)
-    }
-    mutating func range(_ low: Double, _ high: Double) -> Double {
-        low + next() * (high - low)
-    }
-}
-
-private struct TreeRenderer {
-    let seed: Int
-    let health: Double
-    let dark: Bool
-
-    private struct Segment {
-        let from: CGPoint
-        let to: CGPoint
-        let width: Double
-    }
-    private struct Leaf {
-        let center: CGPoint   // coordenadas normalizadas 0...1
-        let threshold: Double // nasce quando a densidade passa daqui
-        let size: Double
-        let tone: Double      // variação de cor por folha
-    }
-
-    func draw(in context: inout GraphicsContext, size: CGSize, phase: TimeInterval) {
-        let h = min(max(health, 0), 1)
-        var rng = SeededRandom(seed: seed)
-
-        // Estrutura fixa por seed: tronco + galhos ramificados.
-        var segments: [Segment] = []
-        var endpoints: [CGPoint] = []
-        grow(from: CGPoint(x: 0.50, y: 0.94), angle: rng.range(-0.05, 0.05),
-             length: 0.30, width: 0.045, depth: 5,
-             rng: &rng, segments: &segments, endpoints: &endpoints)
-
-        // Folhas: ao redor das pontas dos galhos + preenchimento da copa.
-        var leaves: [Leaf] = []
-        for point in endpoints {
-            for _ in 0..<6 {
-                let offsetX = (rng.next() + rng.next() - 1) * 0.09
-                let offsetY = (rng.next() + rng.next() - 1) * 0.09
-                leaves.append(Leaf(
-                    center: CGPoint(x: point.x + offsetX, y: point.y + offsetY),
-                    threshold: rng.next(),
-                    size: rng.range(0.035, 0.075),
-                    tone: rng.next()))
-            }
-        }
-        for _ in 0..<60 {
-            let angle = rng.next() * 2 * .pi
-            let radius = sqrt(rng.next())
-            leaves.append(Leaf(
-                center: CGPoint(x: 0.50 + cos(angle) * radius * 0.32,
-                                y: 0.30 + sin(angle) * radius * 0.25),
-                threshold: rng.next(),
-                size: rng.range(0.04, 0.085),
-                tone: rng.next()))
-        }
-        // Folhas caindo (só aparecem com a árvore seca/fraca).
-        let falling: [Leaf] = (0..<9).map { _ in
-            Leaf(center: CGPoint(x: rng.range(0.22, 0.78), y: rng.range(0.55, 0.88)),
-                 threshold: rng.next(), size: rng.range(0.03, 0.055), tone: rng.next())
-        }
-
-        // A árvore cresce com a saúde, ancorada no chão — e o desenho
-        // inteiro é ESCALADO PARA CABER no canvas (fit), nunca
-        // truncado: medimos os limites reais da geometria (galhos,
-        // folhas com seu raio, frutos, chão, balanço) e reduzimos a
-        // escala até tudo caber com margem. Copa cheia em qualquer
-        // seed fica menor se precisar, mas jamais cortada.
-        let growth = 0.80 + 0.20 * h
-        func grown(_ normalized: CGPoint, sway: Double = 0) -> CGPoint {
-            CGPoint(x: 0.50 + (normalized.x - 0.50) * growth + sway,
-                    y: 0.96 - (0.96 - normalized.y) * growth)
-        }
-        let leafUnit = 0.55 + 0.65 * h // tamanho da folha em unidades normalizadas
-        var bounds = CGRect(x: 0.14, y: 0.915, width: 0.72, height: 0.055) // chão
-        func include(_ point: CGPoint, radiusX: Double = 0, radiusY: Double = 0) {
-            bounds = bounds.union(CGRect(x: point.x - radiusX, y: point.y - radiusY,
-                                         width: radiusX * 2, height: radiusY * 2))
-        }
-        for segment in segments {
-            include(grown(segment.from), radiusX: segment.width / 2 + 0.008, radiusY: segment.width / 2)
-            include(grown(segment.to), radiusX: segment.width / 2 + 0.008, radiusY: segment.width / 2)
-        }
-        for leaf in leaves + falling {
-            include(grown(leaf.center),
-                    radiusX: leaf.size * leafUnit / 2 + 0.026, // + balanço/deriva
-                    radiusY: leaf.size * leafUnit * 0.38 + 0.006)
-        }
-        include(grown(CGPoint(x: 0.50, y: 0.30)), radiusX: 0.34, radiusY: 0.24) // copa/frutos
-
-        let inset: CGFloat = 7
-        let available = CGSize(width: max(size.width - inset * 2, 1),
-                               height: max(size.height - inset * 2, 1))
-        let fitScale = min(available.width / max(bounds.width, 0.01),
-                           available.height / max(bounds.height, 0.01))
-        let originX = inset + (available.width - bounds.width * fitScale) / 2
-            - bounds.minX * fitScale
-        let originY = size.height - inset - bounds.maxY * fitScale // ancora no chão
-        func point(_ normalized: CGPoint, sway: Double = 0) -> CGPoint {
-            let g = grown(normalized, sway: sway)
-            return CGPoint(x: originX + g.x * fitScale,
-                           y: originY + g.y * fitScale)
-        }
-        let swayAmount = phase == 0 ? 0 : sin(phase * 0.9 + Double(seed)) * 0.006
-
-        // Chão: verde com saúde, seco sem ela.
-        let groundColor = mix((0.55, 0.47, 0.36), (0.16, 0.55, 0.30), h)
-        let groundTopLeft = point(CGPoint(x: 0.14, y: 0.915))
-        let groundRect = CGRect(x: groundTopLeft.x, y: groundTopLeft.y,
-                                width: 0.72 * fitScale, height: 0.055 * fitScale)
-        context.fill(Path(ellipseIn: groundRect),
-                     with: .color(groundColor.opacity(dark ? 0.55 : 0.45)))
-
-        // Brilho sutil atrás da copa no tema escuro (dentro do fit).
-        if dark && h > 0.05 {
-            let glowCenter = point(CGPoint(x: 0.50, y: 0.30))
-            let glowRect = CGRect(x: glowCenter.x - 0.34 * fitScale,
-                                  y: glowCenter.y - 0.24 * fitScale,
-                                  width: 0.68 * fitScale, height: 0.48 * fitScale)
-            context.fill(Path(ellipseIn: glowRect),
-                         with: .color(Theme.vividGreen.opacity(0.10 * h)))
-        }
-
-        // Tronco e galhos: marrom-grafite, mais claro no escuro e
-        // levemente acinzentado quando seco.
-        let barkBase: (Double, Double, Double) = dark ? (0.55, 0.44, 0.34) : (0.36, 0.27, 0.19)
-        let barkDry: (Double, Double, Double) = dark ? (0.48, 0.44, 0.40) : (0.45, 0.40, 0.34)
-        let bark = mix(barkDry, barkBase, min(h * 2, 1))
-        for segment in segments {
-            var path = Path()
-            path.move(to: point(segment.from))
-            path.addLine(to: point(segment.to, sway: swayAmount * (0.96 - segment.to.y)))
-            context.stroke(path, with: .color(bark),
-                           style: StrokeStyle(lineWidth: max(1, segment.width * fitScale),
-                                              lineCap: .round))
-        }
-
-        // Copa: densidade e tamanho das folhas escalam com a saúde;
-        // cor vai do marrom seco ao verde vivo/profundo.
-        let density = h <= 0.02 ? 0.035 : pow(h, 0.8)
-        let leafScale = leafUnit * fitScale
-        for leaf in leaves {
-            let alpha = min(max((density - leaf.threshold) / 0.08, 0), 1)
-            guard alpha > 0 else { continue }
-            let sway = swayAmount * (0.96 - leaf.center.y)
-                + (phase == 0 ? 0 : sin(phase * 1.4 + leaf.tone * 6.28) * 0.003)
-            let center = point(leaf.center, sway: sway)
-            let leafSize = leaf.size * leafScale
-            let rect = CGRect(x: center.x - leafSize / 2, y: center.y - leafSize * 0.38,
-                              width: leafSize, height: leafSize * 0.76)
-            context.fill(Path(ellipseIn: rect),
-                         with: .color(leafColor(tone: leaf.tone, health: h)
-                                        .opacity(alpha * 0.92)))
-        }
-
-        // Frutos/pontos de luz discretos na copa cheia.
-        if h > 0.72 {
-            var fruitRng = SeededRandom(seed: seed + 41)
-            let fruitAlpha = min((h - 0.72) / 0.28, 1)
-            for _ in 0..<10 {
-                let angle = fruitRng.next() * 2 * .pi
-                let radius = sqrt(fruitRng.next())
-                let center = point(CGPoint(x: 0.50 + cos(angle) * radius * 0.30,
-                                           y: 0.30 + sin(angle) * radius * 0.20),
-                                   sway: swayAmount * 0.6)
-                let r = 0.016 * fitScale
-                context.fill(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r,
-                                                    width: r * 2, height: r * 2)),
-                             with: .color(Color(red: 0.85, green: 0.92, blue: 0.45)
-                                            .opacity(fruitAlpha * 0.9)))
-            }
-        }
-
-        // Folhas marrons caindo quando a árvore está seca/fraca.
-        if h < 0.30 {
-            let fallAlpha = (0.30 - h) / 0.30
-            for leaf in falling {
-                let drift = phase == 0 ? 0 : sin(phase * 0.7 + leaf.tone * 6.28) * 0.02
-                let center = point(leaf.center, sway: drift)
-                let leafSize = leaf.size * fitScale * 0.8
-                let rect = CGRect(x: center.x - leafSize / 2, y: center.y - leafSize * 0.38,
-                                  width: leafSize, height: leafSize * 0.76)
-                context.fill(Path(ellipseIn: rect),
-                             with: .color(Color(red: 0.62, green: 0.45, blue: 0.26)
-                                            .opacity(fallAlpha * 0.85)))
-            }
-        }
-    }
-
-    /// Ramificação recursiva determinística; pontas viram âncoras da copa.
-    private func grow(from: CGPoint, angle: Double, length: Double,
-                      width: Double, depth: Int, rng: inout SeededRandom,
-                      segments: inout [Segment], endpoints: inout [CGPoint]) {
-        let end = CGPoint(x: from.x + sin(angle) * length,
-                          y: from.y - cos(angle) * length)
-        segments.append(Segment(from: from, to: end, width: width))
-        guard depth > 0 else {
-            endpoints.append(end)
-            return
-        }
-        if depth <= 2 { endpoints.append(end) }
-        let children = depth == 5 ? 3 : 2
-        for i in 0..<children {
-            let spread = children == 3 ? Double(i - 1) * 0.42 : (i == 0 ? -0.34 : 0.34)
-            grow(from: end,
-                 angle: angle + spread + rng.range(-0.14, 0.14),
-                 length: length * rng.range(0.68, 0.80),
-                 width: width * 0.68,
-                 depth: depth - 1,
-                 rng: &rng, segments: &segments, endpoints: &endpoints)
-        }
-    }
-
-    /// Marrom seco → oliva → verde profundo/vivo, com variação por folha.
-    private func leafColor(tone: Double, health: Double) -> Color {
-        let dry: (Double, Double, Double) = (0.62, 0.47, 0.28)
-        let deep: (Double, Double, Double) = (0.08, 0.42, 0.22)
-        let vivid: (Double, Double, Double) = dark
-            ? (0.30, 0.90, 0.52) : (0.18, 0.80, 0.44)
-        let green = mixRGB(deep, vivid, tone)
-        let rgb = mixRGB(dry, green, min(health * 1.6, 1))
-        return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
-    }
-
-    private func mixRGB(_ a: (Double, Double, Double),
-                        _ b: (Double, Double, Double), _ t: Double) -> (Double, Double, Double) {
-        let clamped = min(max(t, 0), 1)
-        return (a.0 + (b.0 - a.0) * clamped,
-                a.1 + (b.1 - a.1) * clamped,
-                a.2 + (b.2 - a.2) * clamped)
-    }
-
-    private func mix(_ a: (Double, Double, Double),
-                     _ b: (Double, Double, Double), _ t: Double) -> Color {
-        let rgb = mixRGB(a, b, t)
-        return Color(red: rgb.0, green: rgb.1, blue: rgb.2)
-    }
-}
-
 // MARK: - Editor da meta de orçamento
 
 struct BudgetEditorView: View {
     @Binding var budget: Double
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Meta mensal (R$)", text: $text)
-                        #if os(iOS)
-                        .keyboardType(.decimalPad)
-                        #endif
-                } header: {
-                    Text("Teto de gastos do mês")
-                } footer: {
-                    Text("Comparação mensal com esta meta. Vazio ou zero desativa.")
-                }
-                if budget > 0 {
-                    Section {
-                        Button("Remover meta", role: .destructive) {
+        VStack(spacing: 0) {
+            SheetHeader(title: "Orçamento do mês",
+                        subtitle: "Teto de gastos do mês",
+                        eyebrow: "Orçamento", icon: "banknote.fill",
+                        showsClose: false) { dismiss() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.space6) {
+                    VStack(alignment: .leading, spacing: DS.space2) {
+                        Text("Meta mensal")
+                            .font(DS.caption.weight(.semibold))
+                            .foregroundStyle(Theme.secondaryText)
+                            .accessibilityHidden(true)
+                        HStack(spacing: DS.space2) {
+                            Text("R$")
+                                .font(DS.value)
+                                .foregroundStyle(Theme.secondaryText)
+                                .accessibilityHidden(true)
+                            TextField("0,00", text: $text)
+                                .font(DS.valueLarge)
+                                .monospacedDigit()
+                                .textFieldStyle(.plain)
+                                .focused($focused)
+                                .submitLabel(.done)
+                                .onSubmit { save() }
+                                .accessibilityLabel("Meta mensal em reais")
+                                #if os(iOS)
+                                .keyboardType(.decimalPad)
+                                #endif
+                        }
+                        .padding(.horizontal, DS.space4)
+                        .frame(minHeight: DS.fieldHeight + DS.space4)
+                        .background(Theme.surfaceFill,
+                                    in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                         style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DS.radiusM,
+                                             style: .continuous)
+                                .strokeBorder(focused ? Theme.vividGreen
+                                              : Theme.surfaceStroke,
+                                              lineWidth: focused ? DS.focusRing
+                                              : DS.hairline)
+                        )
+                        .animation(.easeInOut(duration: 0.18), value: focused)
+                        Text("Comparação mensal com esta meta. Vazio ou zero desativa.")
+                            .captionStyle()
+                            .lineSpacing(DS.captionLineSpacing)
+                    }
+                    .appCard()
+
+                    if budget > 0 {
+                        Button(role: .destructive) {
                             budget = 0
                             dismiss()
+                        } label: {
+                            Label("Remover meta", systemImage: "trash")
+                                .frame(maxWidth: .infinity)
                         }
+                        .destructiveButton()
+                        .accessibilityLabel("Remover meta de orçamento")
                     }
                 }
-            }
-            .navigationTitle("Orçamento")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Salvar") {
-                        budget = parseAmount(text)
-                        dismiss()
-                    }
-                }
-            }
-            .onAppear {
-                text = budget > 0
-                    ? budget.formatted(.number.precision(.fractionLength(2))
-                        .locale(Locale(identifier: "pt_BR")))
-                    : ""
+                .padding(.horizontal, DS.space6)
+                .padding(.top, DS.space2)
+                .padding(.bottom, DS.space6)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
             }
         }
+        .sheetSurface(detents: [.medium, .large])
+        .safeAreaInset(edge: .bottom) {
+            SheetFooter(primaryTitle: "Salvar",
+                        onCancel: { dismiss() },
+                        onPrimary: { save() })
+        }
+        .onAppear {
+            text = budget > 0
+                ? budget.formatted(.number.precision(.fractionLength(2))
+                    .locale(Locale(identifier: "pt_BR")))
+                : ""
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            focused = true
+        }
         #if os(macOS)
-        .frame(minWidth: 360, minHeight: 260)
+        .frame(minWidth: 460, minHeight: 440)
         #endif
+    }
+
+    private func save() {
+        budget = parseAmount(text)
+        dismiss()
     }
 
     /// Aceita "1.500,00", "1500.00" ou "1500".
@@ -1385,6 +1262,35 @@ struct BudgetEditorView: View {
 }
 
 // MARK: - Calendário mensal com marcadores de vencimento
+
+/// Folha do calendário, aberta pelo ícone quadrado do card
+/// Contas a pagar — o topo da Visão geral segue o mockup, sem
+/// botão de calendário solto.
+struct CalendarSheetView: View {
+    @Environment(\.dismiss) private var dismiss
+    let year: Int
+    let month: Int
+    let monthText: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetHeader(title: "Calendário",
+                        subtitle: monthText,
+                        eyebrow: "Vencimentos", icon: "calendar") { dismiss() }
+            ScrollView {
+                MonthCalendarView(year: year, month: month)
+                    .padding(.horizontal, DS.space6)
+                    .padding(.bottom, DS.space6)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .sheetSurface()
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 600)
+        #endif
+    }
+}
 
 struct MonthCalendarView: View {
     @AppStorage("hideValues") private var hideValues = false
@@ -1437,7 +1343,6 @@ struct MonthCalendarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.space3) {
-            CardHeader(title: "Calendário", icon: "calendar")
             HStack {
                 ForEach(Array(["D", "S", "T", "Q", "Q", "S", "S"].enumerated()), id: \.offset) { _, letter in
                     Text(letter)
@@ -1488,18 +1393,27 @@ struct MonthCalendarView: View {
             VStack(spacing: DS.space1) {
                 Text("\(day)")
                     .font(DS.secondary.weight(isToday || isSelected ? .bold : .regular))
+                    .foregroundStyle(isSelected ? Theme.graphite : Color.primary)
                 Circle()
-                    .fill(hasCommitment ? Theme.vividGreen : Color.clear)
+                    .fill(hasCommitment
+                          ? (isSelected ? Theme.graphite : Theme.vividGreen)
+                          : Color.clear)
                     .frame(width: 6, height: 6)
             }
             .frame(maxWidth: .infinity, minHeight: 40)
             .background(
-                isSelected ? Theme.accentText.opacity(0.25) :
+                isSelected ? Theme.vividGreen :
                 isToday ? Theme.accentText.opacity(0.14) : Color.clear,
                 in: RoundedRectangle(cornerRadius: DS.radiusS, style: .continuous)
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.radiusS, style: .continuous)
+                    .strokeBorder(isToday && !isSelected
+                                  ? Theme.vividGreen : Color.clear,
+                                  lineWidth: DS.focusRing)
+            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Dia \(day)\(hasCommitment ? ", com compromissos" : "")")
     }
 }

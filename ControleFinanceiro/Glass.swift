@@ -37,8 +37,7 @@ extension View {
         }
     }
 
-    /// Fundo da tela: claro com gradiente sutil verde/areia; escuro em
-    /// preto profundo de verdade, com um respiro verde mínimo no topo.
+    /// Fundo da tela: branco limpo no claro; preto verdadeiro no escuro.
     func appBackground() -> some View {
         modifier(AppBackgroundModifier())
     }
@@ -47,6 +46,8 @@ extension View {
 struct GlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = DS.cardRadius
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -58,18 +59,34 @@ struct GlassCardModifier: ViewModifier {
         // escuro sobre preto verdadeiro), hairline e elevação sutil.
         // Vidro fica só nos controles flutuantes (glassPill/toolbar):
         // o vidro lavado nos cards apagava hierarquia e contraste.
-        if colorScheme == .dark {
-            content
-                .background(Theme.darkCard, in: shape)
-                .overlay(shape.strokeBorder(Theme.darkCardStroke,
-                                            lineWidth: DS.hairline))
-        } else {
-            content
-                .background(Color.white.opacity(0.94), in: shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.07),
-                                            lineWidth: DS.hairline))
-                .shadow(color: Color.black.opacity(0.06), radius: 16, y: 4)
+        Group {
+            if colorScheme == .dark {
+                content
+                    .background(Theme.darkCard, in: shape)
+                    .overlay(shape.strokeBorder(
+                        hovering ? Theme.vividGreen.opacity(0.45)
+                                 : Theme.darkCardStroke,
+                        lineWidth: DS.hairline))
+                    .shadow(color: hovering
+                            ? Theme.vividGreen.opacity(0.10) : Color.clear,
+                            radius: 18, y: 6)
+            } else {
+                content
+                    .background(Color.white, in: shape)
+                    .overlay(shape.strokeBorder(
+                        hovering ? Theme.deepGreen.opacity(0.35)
+                                 : Color.primary.opacity(0.07),
+                        lineWidth: DS.hairline))
+                    .shadow(color: Color.black.opacity(hovering ? 0.10 : 0.06),
+                            radius: 16, y: 4)
+            }
         }
+        // Ícone/card interativo do mockup: hover acende a borda em
+        // verde vivo com transição suave (mouse/trackpad no Mac e
+        // iPad; no iPhone o estado simplesmente não dispara).
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
+                   value: hovering)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -77,17 +94,19 @@ struct AppBackgroundModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
+        // Fundo plano como no mockup: preto verdadeiro no escuro,
+        // branco limpo no claro. Sem gradiente bege/creme lavado.
         content.background {
             ZStack {
-                (colorScheme == .dark ? Theme.trueBlack : Theme.sand)
-                LinearGradient(
-                    colors: colorScheme == .dark
-                        ? [Theme.deepGreen.opacity(0.18), Color.clear, Color.clear]
-                        : [Theme.deepGreen.opacity(0.06), Color.clear,
-                           Theme.graphite.opacity(0.04)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+                (colorScheme == .dark ? Theme.trueBlack : Theme.lightBackground)
+                if colorScheme == .light {
+                    // Vida sutil no claro: brilho âmbar bem leve
+                    // no topo e verde no rodapé, sem virar destaque.
+                    RadialGradient(colors: [Theme.supportAccent.opacity(0.07), .clear],
+                                   center: .topTrailing, startRadius: 0, endRadius: 560)
+                    RadialGradient(colors: [Theme.vividGreen.opacity(0.06), .clear],
+                                   center: .bottomLeading, startRadius: 0, endRadius: 560)
+                }
             }
             .ignoresSafeArea()
         }
@@ -139,6 +158,12 @@ enum DS {
     /// Margem da tela: 16 no iPhone estreito (24 roubaria largura do
     /// conteúdo); telas largas centralizam em maxWidth ~1100.
     static let screenPadding = space4
+    /// Largura máxima do conteúdo em TODAS as telas: uma só, para
+    /// nenhuma tela parecer de outro app. A Visão geral usa a
+    /// mesma; a grade dela cabe em 1120.
+    static let contentMaxWidth: CGFloat = 1120
+    /// Respiro entre blocos de tela: um só em todas as telas.
+    static let screenSpacing = space4
     /// Respiro interno generoso dos cards de conteúdo (mockup).
     static let cardPadding = space6
     static let cardSpacing = space4
@@ -159,15 +184,14 @@ enum DS {
     static let buttonHeight: CGFloat = 44
     static let iconButtonSize: CGFloat = 44
     static let fieldHeight: CGFloat = 60
-    static let fabSize: CGFloat = 56
-    static let iconTileSize: CGFloat = 40
+    static let iconTileSize: CGFloat = 44
     // Ícones SF Symbols: um peso, três tamanhos. Semibold em tudo,
     // para o ícone ler como parte do texto, não como desenho solto.
-    static let iconSize: CGFloat = 17
-    static let iconFontS = Font.system(size: 12, weight: .semibold)
+    static let iconSize: CGFloat = 19
+    static let iconFontS = Font.system(size: 14, weight: .semibold)
     static let iconFont = Font.system(size: iconSize, weight: .semibold)
-    static let iconFontL = Font.system(size: 20, weight: .semibold)
-    static let iconFontXL = Font.system(size: 24, weight: .semibold)
+    static let iconFontL = Font.system(size: 22, weight: .semibold)
+    static let iconFontXL = Font.system(size: 26, weight: .semibold)
     // Estados de interação (únicos no app)
     static let pressedOpacity = 0.75
     static let disabledOpacity = 0.45
@@ -177,8 +201,8 @@ enum DS {
     // itemTitle/body/secondary/button 15 · caption/chip 12 · micro 11.
     // Pesos: bold só em título/valor; semibold em item/botão/chip;
     // regular no resto. Line-height via lineSpacing abaixo.
-    static let display = Font.largeTitle.weight(.bold)
-    static let screenTitle = Font.title.weight(.bold)  // ~28, confiante
+    static let display = Font.system(size: 34, weight: .heavy)
+    static let screenTitle = Font.system(size: 34, weight: .heavy)  // display 34, peso da referência
     static let cardTitle = Font.headline               // 17 semibold
     static let cardTitleStrong = Font.headline.weight(.bold)
     static let itemTitle = Font.subheadline.weight(.semibold)
@@ -189,9 +213,9 @@ enum DS {
     static let chip = Font.caption.weight(.semibold)
     static let button = Font.subheadline.weight(.semibold)
     static let value = Font.title3.weight(.bold)
-    static let valueLarge = Font.system(size: 38, weight: .bold, design: .rounded)
+    static let valueLarge = Font.system(size: 38, weight: .heavy)
     /// Saldo dominante do hero da Visão geral (mockup Mac).
-    static let valueDisplay = Font.system(size: 48, weight: .bold, design: .rounded)
+    static let valueDisplay = Font.system(size: 48, weight: .heavy)
     /// Entrelinha extra para texto corrido (legenda, ajuda, vazio).
     static let bodyLineSpacing: CGFloat = 4
     static let captionLineSpacing: CGFloat = 2
@@ -217,7 +241,7 @@ extension View {
 }
 
 extension View {
-    func screenTitleStyle() -> some View { font(DS.screenTitle) }
+    func screenTitleStyle() -> some View { font(DS.screenTitle).tracking(-0.8) }
     func cardTitleStyle() -> some View { font(DS.cardTitle) }
     func itemTitleStyle() -> some View { font(DS.itemTitle) }
     func captionStyle() -> some View {
@@ -242,39 +266,153 @@ extension View {
     }
 }
 
-/// Cabeçalho de tela único: título, subtítulo opcional e ação primária
-/// sempre no canto direito, no mesmo estilo.
+/// Eyebrow da referência (31/12/2026): caixa alta espaçada acima
+/// do título grande, em verde de acento. Único no app.
+struct Eyebrow: View {
+    let text: String
+    @Environment(\.colorScheme) private var colorScheme
+    var body: some View {
+        HStack(spacing: DS.space2) {
+            if colorScheme == .light {
+                Circle().fill(Theme.vividGreen)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+            }
+            Text(text.uppercased())
+                .font(DS.caption.weight(.bold))
+                .tracking(1.6)
+                .foregroundStyle(Theme.accentText)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Breadcrumb da referência: "Controle financeiro / Tela atual",
+/// discreto no topo, acima do eyebrow e do título.
+struct Breadcrumb: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let current: String
+    var body: some View {
+        HStack(spacing: DS.space2) {
+            Text("Controle financeiro")
+                .foregroundStyle(Theme.secondaryText)
+            Text("/").foregroundStyle(Theme.secondaryText.opacity(0.6))
+            Text(current).fontWeight(.semibold)
+        }
+        .font(DS.secondary)
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Controle financeiro, \(current)")
+    }
+}
+
+/// Botão circular de tema claro/escuro do mockup, um por tela:
+/// entra sozinho no ScreenHeader de todas as telas e na Visão
+/// geral/entrada no mesmo formato. 1 toque, preferência salva.
+struct ThemeToggleButton: View {
+    @AppStorage("appearance") private var appearance = "system"
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                appearance = colorScheme == .dark ? "light" : "dark"
+            }
+        } label: {
+            // Âmbar de lâmpada nos dois temas: a cor que o Junior
+            // aprovou para este botão. Fundo em tinta âmbar suave
+            // e borda âmbar; hover acende um passo.
+            Image(systemName: colorScheme == .dark ? "sun.max.fill" : "moon.fill")
+                .font(DS.iconFont)
+                .foregroundStyle(Theme.lampAmber)
+                .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
+                .background(Theme.lampAmber.opacity(hovering ? 0.22 : 0.14),
+                            in: Circle())
+                .overlay(Circle().strokeBorder(
+                    Theme.lampAmber.opacity(hovering ? 0.75 : 0.45),
+                    lineWidth: DS.hairline))
+                .scaleEffect(hovering && !reduceMotion ? 1.05 : 1)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
+                           value: hovering)
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .onHover { hovering = $0 }
+        .accessibilityLabel(colorScheme == .dark ? "Tema claro" : "Tema escuro")
+    }
+}
+
+/// Cabeçalho de tela único (forma da referência, paleta do Junior):
+/// breadcrumb, eyebrow opcional, título grande pesado, subtítulo
+/// leve e ação primária sempre no canto superior direito.
 struct ScreenHeader<Action: View>: View {
     let title: String
+    var breadcrumb: String? = nil
+    var eyebrow: String? = nil
     var subtitle: String? = nil
     @ViewBuilder var action: () -> Action
 
     var body: some View {
-        HStack(alignment: .center, spacing: DS.spaceM) {
+        VStack(alignment: .leading, spacing: DS.space3) {
+            HStack(alignment: .center, spacing: DS.spaceM) {
+                Breadcrumb(current: breadcrumb ?? title)
+                Spacer(minLength: DS.spaceS)
+                ThemeToggleButton()
+                action()
+            }
             VStack(alignment: .leading, spacing: DS.space1) {
+                if let eyebrow { Eyebrow(text: eyebrow) }
                 Text(title).screenTitleStyle()
                     .lineLimit(1).minimumScaleFactor(0.8)
                 if let subtitle {
                     Text(subtitle).secondaryStyle().lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
-            Spacer(minLength: DS.spaceS)
-            action()
         }
         .padding(.bottom, DS.space2)
     }
 }
 
 extension ScreenHeader where Action == EmptyView {
-    init(title: String, subtitle: String? = nil) {
-        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    init(title: String, breadcrumb: String? = nil,
+         eyebrow: String? = nil, subtitle: String? = nil) {
+        self.init(title: title, breadcrumb: breadcrumb,
+                  eyebrow: eyebrow, subtitle: subtitle) { EmptyView() }
     }
 }
 
-/// Cabeçalho de card/box único: ícone opcional à esquerda, título,
-/// subtítulo opcional e ação terciária sempre no canto direito.
+/// Estrutura única de tela: rolagem, respiro, largura máxima e
+/// fundo iguais em todas as telas. Cada tela entrega só os blocos
+/// (cabeçalho, herói/resumo, conteúdo) nesta ordem; nenhuma tela
+/// inventa padding, largura ou espaçamento próprios.
+struct ScreenScaffold<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.screenSpacing) {
+                content()
+            }
+            .padding(.horizontal, DS.screenPadding)
+            .padding(.top, DS.space4)
+            .padding(.bottom, DS.space6)
+            .frame(maxWidth: DS.contentMaxWidth)
+            .frame(maxWidth: .infinity)
+        }
+        .appBackground()
+    }
+}
+
+/// Cabeçalho de card único (forma da referência): título e
+/// subtítulo à esquerda; ação terciária e ícone em quadrado
+/// arredondado no canto superior direito.
 struct CardHeader<Action: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var iconHovering = false
     let title: String
     var icon: String? = nil
     var subtitle: String? = nil
@@ -282,18 +420,6 @@ struct CardHeader<Action: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: DS.space3) {
-            if let icon {
-                Image(systemName: icon)
-                    .font(DS.iconFont)
-                    .foregroundStyle(Theme.accentText)
-                    .frame(width: 36, height: 36)
-                    .background(colorScheme == .dark
-                                ? Theme.accentText.opacity(0.16)
-                                : Theme.deepGreen.opacity(0.12),
-                                in: RoundedRectangle(cornerRadius: DS.radiusM,
-                                                     style: .continuous))
-                    .accessibilityHidden(true)
-            }
             VStack(alignment: .leading, spacing: DS.space1) {
                 Text(title).cardTitleStyle().lineLimit(1)
                 if let subtitle {
@@ -302,14 +428,201 @@ struct CardHeader<Action: View>: View {
             }
             Spacer(minLength: DS.spaceS)
             action()
+            if let icon {
+                Image(systemName: icon)
+                    .font(DS.iconFontS)
+                    .foregroundStyle(Theme.accentText)
+                    .frame(width: 36, height: 36)
+                    .background(colorScheme == .dark
+                                ? Theme.accentText.opacity(iconHovering ? 0.30 : 0.16)
+                                : Theme.supportAccentFill,
+                                in: RoundedRectangle(cornerRadius: DS.radiusS,
+                                                     style: .continuous))
+                    .scaleEffect(iconHovering && !reduceMotion ? 1.08 : 1)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
+                               value: iconHovering)
+                    .onHover { iconHovering = $0 }
+                    .accessibilityHidden(true)
+            }
         }
-        .frame(height: 44)
+        .frame(minHeight: 48)
     }
 }
 
 extension CardHeader where Action == EmptyView {
     init(title: String, icon: String? = nil, subtitle: String? = nil) {
         self.init(title: title, icon: icon, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+/// Ação de card no padrão do mockup aprovado: ícone em quadrado
+/// arredondado com acento, hover que acende e escala, press de
+/// 0.98. É onde vivem as ações secundárias (calendário, transferir,
+/// relatório) — dentro do card a que pertencem, nunca soltas no
+/// topo da tela.
+struct CardIconButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+    let icon: String
+    let label: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(DS.iconFontS)
+                .foregroundStyle(Theme.accentText)
+                .frame(width: 36, height: 36)
+                .background(colorScheme == .dark
+                            ? Theme.accentText.opacity(hovering ? 0.30 : 0.16)
+                            : Theme.supportAccentFill,
+                            in: RoundedRectangle(cornerRadius: DS.radiusS,
+                                                 style: .continuous))
+                .scaleEffect(hovering && !reduceMotion ? 1.08 : 1)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
+                           value: hovering)
+                .contentShape(RoundedRectangle(cornerRadius: DS.radiusS,
+                                               style: .continuous))
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .onHover { hovering = $0 }
+        .accessibilityLabel(label)
+    }
+}
+
+/// Card de métrica do mockup aprovado: rótulo pequeno no topo,
+/// ícone em quadrado arredondado no canto superior direito, valor
+/// grande pesado com legenda pequena ao lado e barra fina animada
+/// embaixo. Toque opcional (navega/edita) com press de 0.98 e
+/// hover no ícone. Altura fixa: trocar de mês nunca muda o
+/// tamanho (layout shift zero).
+struct MetricCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let label: String
+    let icon: String
+    let value: Double
+    let caption: String
+    var hidden: Bool = false
+    var iconColor: Color = Theme.accentText
+    var valueColor: Color = .primary
+    /// Fração 0...1 da barra fina; nil mantém a barra neutra.
+    var progress: Double? = nil
+    var progressColor: Color = Theme.vividGreen
+    var action: (() -> Void)? = nil
+    @State private var hovering = false
+
+    var body: some View {
+        Group {
+            if let action {
+                Button(action: action) { cardBody }
+                    .buttonStyle(PressScaleButtonStyle())
+                    .accessibilityHint("Toque para abrir")
+            } else {
+                cardBody
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(hidden
+            ? "\(label), valor oculto. \(caption)"
+            : "\(label): \(money(value, hidden: false)). \(caption)")
+    }
+
+    private var cardBody: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: DS.space3) {
+                Text(label)
+                    .font(DS.secondary.weight(.medium))
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineLimit(1)
+                Spacer(minLength: DS.spaceS)
+                Image(systemName: icon)
+                    .font(DS.iconFontS)
+                    .foregroundStyle(iconColor)
+                    .frame(width: 36, height: 36)
+                    .background(iconColor.opacity(
+                        colorScheme == .dark
+                            ? (hovering ? 0.32 : 0.18)
+                            : (hovering ? 0.24 : 0.12)),
+                        in: RoundedRectangle(cornerRadius: DS.radiusS,
+                                             style: .continuous))
+                    .scaleEffect(hovering && !reduceMotion ? 1.08 : 1)
+                    .accessibilityHidden(true)
+            }
+            Spacer(minLength: DS.space2)
+            HStack(alignment: .firstTextBaseline, spacing: DS.space2) {
+                MoneyText(value: value, hidden: hidden)
+                    .font(Font.system(size: 28, weight: .heavy))
+                    .tracking(-0.5)
+                    .monospacedDigit()
+                    .foregroundStyle(valueColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                Text(caption).captionStyle().lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            ThinProgressBar(fraction: progress, color: progressColor,
+                            hidden: hidden)
+                .padding(.top, DS.space3)
+        }
+        .padding(DS.cardPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .glassCard()
+        .contentShape(RoundedRectangle(cornerRadius: DS.cardRadius,
+                                       style: .continuous))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18),
+                   value: hovering)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Barra de progresso fina do mockup: trilho discreto, preenchimento
+/// verde vivo animado ao trocar de mês/valor. Valores ocultos: barra
+/// neutra na metade e borrada, sem revelar proporção nem sinal.
+struct ThinProgressBar: View {
+    var fraction: Double?
+    var color: Color = Theme.vividGreen
+    var hidden: Bool = false
+    var height: CGFloat = 6
+    var trackColor: Color = Theme.surfaceFill
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var clamped: Double {
+        guard let fraction, !hidden else { return 0.5 }
+        return min(max(fraction, 0), 1)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(trackColor)
+                Capsule()
+                    .fill(hidden ? Theme.secondaryText.opacity(0.5) : color)
+                    .frame(width: max(geo.size.width * clamped, height))
+            }
+        }
+        .frame(height: height)
+        .blur(radius: hidden ? 3 : 0)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.55),
+                   value: clamped)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35),
+                   value: hidden)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Press dos cards/botões interativos: escala 0.98 suave, o mesmo
+/// estado de interação em todo o app.
+struct PressScaleButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion
+                         ? DS.pressedScale : 1)
+            .opacity(configuration.isPressed ? DS.pressedOpacity : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12),
+                       value: configuration.isPressed)
     }
 }
 
@@ -470,8 +783,11 @@ struct MetricColumn: View {
 struct GroupedCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
-        VStack(spacing: 0) { content() }
+        // Card sólido do mockup com campos em caixa dentro:
+        // respiro de 24 nas laterais e entre os campos.
+        VStack(spacing: DS.space3) { content() }
             .padding(.horizontal, DS.space6)
+            .padding(.vertical, DS.space4)
             .glassCard()
     }
 }
@@ -482,11 +798,20 @@ struct FormRow<Content: View>: View {
     var body: some View {
         HStack(spacing: DS.space3) {
             Text(label).itemTitleStyle()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer(minLength: DS.space2)
             content()
         }
-        .frame(minHeight: DS.space12)
-        .padding(.vertical, DS.space2)
+        .padding(.horizontal, DS.space4)
+        .frame(minHeight: DS.fieldHeight)
+        .background(Theme.surfaceFill,
+                    in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                         style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+                .strokeBorder(Theme.surfaceStroke, lineWidth: DS.hairline)
+        )
     }
 }
 
@@ -495,49 +820,105 @@ struct FieldRow: View {
     let placeholder: String
     @Binding var text: String
     var decimal: Bool = false
+    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.space1) {
+        VStack(alignment: .leading, spacing: DS.space2) {
             Text(label)
                 .font(DS.caption.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
+                .accessibilityHidden(true)
             TextField(placeholder, text: $text)
                 .font(DS.body)
+                .textFieldStyle(.plain)
+                .focused($focused)
                 .accessibilityLabel(label)
                 #if os(iOS)
                 .keyboardType(decimal ? .decimalPad : .default)
                 #endif
+                .padding(.horizontal, DS.space4)
+                .frame(minHeight: DS.fieldHeight)
+                .background(Theme.surfaceFill,
+                            in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                 style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DS.radiusM,
+                                     style: .continuous)
+                        .strokeBorder(focused ? Theme.vividGreen
+                                      : Theme.surfaceStroke,
+                                      lineWidth: focused ? DS.focusRing
+                                      : DS.hairline)
+                )
+                .animation(.easeInOut(duration: 0.18), value: focused)
         }
-        .frame(minHeight: DS.space12)
-        .padding(.vertical, DS.space3)
     }
 }
 
+/// Cabeçalho único de popup/folha, no padrão do mockup aprovado:
+/// ícone em quadrado arredondado (ou marca própria via `leading`),
+/// breadcrumb pequeno, eyebrow verde em caixa alta, título pesado,
+/// subtítulo leve e fechar circular discreto. Folhas com rodapé de
+/// Cancelar/Salvar usam `showsClose: false` para não duplicar a
+/// função de cancelar.
 struct SheetHeader: View {
     let title: String
     var subtitle: String? = nil
+    var eyebrow: String? = nil
+    var icon: String? = nil
+    var leading: AnyView? = nil
+    var breadcrumb: String? = nil
+    var showsClose: Bool = true
     var onClose: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: DS.space4) {
+            if let leading {
+                leading
+            } else if let icon {
+                Image(systemName: icon)
+                    .font(DS.iconFontL)
+                    .foregroundStyle(.white)
+                    .frame(width: 56, height: 56)
+                    .background(Theme.mainGradient,
+                                in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                                     style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DS.radiusM,
+                                         style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.14),
+                                          lineWidth: DS.hairline)
+                    )
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: DS.space1) {
+                Breadcrumb(current: title)
+                if let eyebrow { Eyebrow(text: eyebrow) }
                 Text(title).screenTitleStyle()
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let subtitle {
                     Text(subtitle).secondaryStyle()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
             Spacer(minLength: DS.space2)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(DS.iconFont)
-                    .foregroundStyle(Theme.secondaryText)
-                    .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
-                    .background(Theme.surfaceFill, in: Circle())
-                    .overlay(Circle().strokeBorder(Theme.surfaceStroke, lineWidth: DS.hairline))
-                    .contentShape(Circle())
+            if showsClose {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(DS.iconFont)
+                        .foregroundStyle(Theme.secondaryText)
+                        .frame(width: DS.iconButtonSize,
+                               height: DS.iconButtonSize)
+                        .background(Theme.surfaceFill, in: Circle())
+                        .overlay(Circle().strokeBorder(Theme.surfaceStroke,
+                                                       lineWidth: DS.hairline))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel("Fechar")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Fechar")
         }
         .padding(.horizontal, DS.space6)
         .padding(.top, DS.space6)
@@ -547,10 +928,174 @@ struct SheetHeader: View {
     }
 }
 
+/// Rodapé único de popup: Cancelar discreto e ação primária verde
+/// vivo sólida com texto escuro, lado a lado, sobre fundo sólido do
+/// tema (sem material translúcido). Largura alinhada ao conteúdo.
+struct SheetFooter: View {
+    let primaryTitle: String
+    var primaryDisabled: Bool = false
+    var onCancel: () -> Void
+    var onPrimary: () -> Void
+
+    var body: some View {
+        HStack(spacing: DS.space3) {
+            Button("Cancelar", action: onCancel)
+                .secondaryButton()
+                .frame(maxWidth: .infinity)
+            Button(action: onPrimary) {
+                Text(primaryTitle)
+                    .frame(maxWidth: .infinity)
+            }
+            .primaryButton()
+            .disabled(primaryDisabled)
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, DS.space6)
+        .padding(.vertical, DS.space3)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background {
+            Rectangle()
+                .fill(Theme.sheetBackground)
+                .overlay(alignment: .top) { Hairline() }
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+}
+
+/// Confirmação no padrão do mockup, no lugar do diálogo cru do
+/// sistema: ícone em quadrado, breadcrumb, eyebrow, título pesado,
+/// mensagem leve, ação destrutiva vermelha sólida e Cancelar
+/// discreto. `extraTitle` cobre o caso com duas exclusões.
+struct ConfirmSheet: View {
+    let title: String
+    let message: String
+    let confirmTitle: String
+    var extraTitle: String? = nil
+    var onConfirm: () -> Void
+    var onExtra: (() -> Void)? = nil
+    var onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SheetHeader(title: title, eyebrow: "Atenção",
+                        icon: "exclamationmark.triangle.fill",
+                        breadcrumb: "Confirmação",
+                        showsClose: false) { onCancel() }
+            VStack(alignment: .leading, spacing: DS.space6) {
+                Text(message)
+                    .font(DS.body)
+                    .foregroundStyle(Theme.secondaryText)
+                    .lineSpacing(DS.bodyLineSpacing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .appCard()
+                VStack(spacing: DS.space3) {
+                    Button(action: onConfirm) {
+                        Text(confirmTitle)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .destructiveButton()
+                    if let extraTitle, let onExtra {
+                        Button(action: onExtra) {
+                            Text(extraTitle)
+                                .frame(maxWidth: .infinity)
+                                .multilineTextAlignment(.center)
+                        }
+                        .destructiveButton()
+                    }
+                    Button("Cancelar", action: onCancel)
+                        .secondaryButton()
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, DS.space6)
+            .padding(.bottom, DS.space6)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+            Spacer(minLength: 0)
+        }
+        .sheetSurface(detents: [.medium, .large])
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 420)
+        #endif
+    }
+}
+
+extension View {
+    /// Superfície única de popup/folha: fundo sólido do tema
+    /// (branco limpo no claro, preto verdadeiro no escuro), cantos
+    /// grandes de 24 e indicador de arrasto no iPhone/iPad.
+    func sheetSurface(detents: [PresentationDetent] = [.large]) -> some View {
+        modifier(SheetSurfaceModifier(detents: detents))
+    }
+}
+
+struct SheetSurfaceModifier: ViewModifier {
+    var detents: [PresentationDetent] = [.large]
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .background(Theme.sheetBackground.ignoresSafeArea())
+            #if os(iOS)
+            .presentationDetents(Set(detents))
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(DS.sheetRadius)
+            .presentationBackground(Theme.sheetBackground)
+            #endif
+    }
+}
+
+/// Seletor segmentado do mockup: cápsula sólida, opção ativa em
+/// verde vivo com texto escuro, press de 0.98. Substitui o
+/// segmented cru do sistema nos formulários.
+struct AppSegmentedControl<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(value: Value, title: String)]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: DS.space1) {
+            ForEach(options, id: \.value) { option in
+                let selected = selection == option.value
+                Button {
+                    withAnimation(reduceMotion ? nil
+                                  : .easeInOut(duration: 0.18)) {
+                        selection = option.value
+                    }
+                } label: {
+                    Text(option.title)
+                        .font(DS.button)
+                        .foregroundStyle(selected ? Theme.graphite
+                                         : Theme.secondaryText)
+                        .frame(maxWidth: .infinity,
+                               minHeight: DS.buttonHeight)
+                        .background {
+                            if selected {
+                                Capsule().fill(Theme.vividGreen)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressScaleButtonStyle())
+                .accessibilityLabel(option.title)
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            }
+        }
+        .padding(DS.space1)
+        .background(Theme.surfaceFill, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.surfaceStroke,
+                                        lineWidth: DS.hairline))
+    }
+}
+
 // MARK: - Botões (sistema único)
 //
-// Primário: gradiente verde profundo → grafite nos dois temas,
-// texto branco (mesmo tom da tela inicial; sem verde neon).
+// Primário: verde vivo sólido com texto escuro, como o botão
+// "+ Nova transação" do mockup aprovado — exceção aprovada à regra
+// do acento fino, aplicada em todo o app (todas as telas, folhas e
+// formulários) para o estilo ser um só.
 // Secundário: contorno grafite sobre fundo translúcido.
 // Terciário: só texto, para ações de cabeçalho de card.
 // Destrutivo: vermelho. Todos com altura mínima de 44pt, mesmo raio
@@ -589,23 +1134,23 @@ struct AppButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         switch kind {
-        case .primary: return .white
+        case .primary: return Theme.graphite
         case .secondary: return colorScheme == .dark ? .white : Theme.graphite
         case .tertiary: return Theme.accentText
-        case .destructive: return .white
+        case .destructive: return Color.white // texto sobre vermelho vivo
         }
     }
 
     private var backgroundStyle: AnyShapeStyle {
         switch kind {
         case .primary:
-            return AnyShapeStyle(Theme.mainGradient)
+            return AnyShapeStyle(Theme.vividGreen)
         case .secondary:
             return AnyShapeStyle(Theme.surfaceFill)
         case .tertiary:
             return AnyShapeStyle(Color.clear)
         case .destructive:
-            return AnyShapeStyle(Theme.dangerText)
+            return AnyShapeStyle(Theme.dangerRed)
         }
     }
 
@@ -624,32 +1169,63 @@ extension View {
     func destructiveButton() -> some View { buttonStyle(AppButtonStyle(kind: .destructive)) }
 }
 
-/// Seletor de mês único (Despesas, Pendências): setas com área de
-/// toque de 44pt, mês no centro e atalho "Hoje" fora do mês atual.
+/// Seletor de mês do mockup: cápsula com ícone de calendário,
+/// "Janeiro de 2027" e chevron para baixo; o toque abre o menu de
+/// meses (6 para trás, 6 para frente) com atalho "Hoje". Largura
+/// mínima fixa: trocar de mês não desloca os botões vizinhos.
 struct MonthSelector: View {
     @Binding var monthOffset: Int
     let text: String
 
     var body: some View {
-        HStack(spacing: DS.spaceXS) {
-            Button { monthOffset -= 1 } label: {
-                Image(systemName: "chevron.left").iconActionStyle()
+        Menu {
+            ForEach(-6...6, id: \.self) { delta in
+                Button {
+                    withAnimation(.snappy) { monthOffset = delta }
+                } label: {
+                    if delta == monthOffset {
+                        Label(monthLabel(offset: delta),
+                              systemImage: "checkmark")
+                    } else {
+                        Text(monthLabel(offset: delta))
+                    }
+                }
             }
-            .accessibilityLabel("Mês anterior")
-            Text(text)
-                .font(DS.button)
-                .lineLimit(1)
-            Button { monthOffset += 1 } label: {
-                Image(systemName: "chevron.right").iconActionStyle()
-            }
-            .accessibilityLabel("Próximo mês")
             if monthOffset != 0 {
-                Button("Hoje") { monthOffset = 0 }
-                    .tertiaryButton()
+                Divider()
+                Button("Hoje") {
+                    withAnimation(.snappy) { monthOffset = 0 }
+                }
             }
+        } label: {
+            HStack(spacing: DS.space2) {
+                Image(systemName: "calendar")
+                    .font(DS.iconFont)
+                    .foregroundStyle(Theme.accentText)
+                    .accessibilityHidden(true)
+                Text(text)
+                    .font(DS.button)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(DS.iconFontS)
+                    .foregroundStyle(Theme.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, DS.space4)
+            .frame(minWidth: 196, minHeight: DS.buttonHeight)
+            .background(Theme.surfaceFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.surfaceStroke,
+                                            lineWidth: DS.hairline))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Theme.accentText)
+        .accessibilityLabel("Mês exibido: \(text). Toque para trocar de mês")
+    }
+
+    private func monthLabel(offset: Int) -> String {
+        (Calendar.current.date(byAdding: .month, value: offset, to: Date())
+         ?? Date()).monthYearText
     }
 }
 
@@ -692,10 +1268,21 @@ struct DateField: View {
                     .foregroundStyle(Theme.secondaryText)
                     .accessibilityHidden(true)
             }
-            .frame(minHeight: DS.buttonHeight)
-            .contentShape(Rectangle())
+            .padding(.horizontal, DS.space4)
+            .frame(minHeight: DS.fieldHeight)
+            .background(Theme.surfaceFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                             style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.radiusM,
+                                 style: .continuous)
+                    .strokeBorder(Theme.surfaceStroke,
+                                  lineWidth: DS.hairline)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                           style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("\(label): \(fullText). Toque para abrir o calendário.")
         .sheet(isPresented: $showingCalendar) {
             CalendarSheet(title: label, subtitle: fullText) {
@@ -802,7 +1389,7 @@ private struct AppCalendarView: View {
                 .background(Theme.surfaceFill, in: Circle())
                 .overlay(Circle().strokeBorder(Theme.surfaceStroke, lineWidth: DS.hairline))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .foregroundStyle(Theme.accentText)
         .accessibilityLabel(label)
     }
@@ -831,13 +1418,13 @@ private struct AppCalendarView: View {
             Text("\(calendar.component(.day, from: date))")
                 .font(DS.body.weight(selected || today ? .bold : .regular))
                 .monospacedDigit()
-                .foregroundStyle(selected ? Color.white
+                .foregroundStyle(selected ? Theme.graphite
                                  : inMonth ? Color.primary
                                  : Theme.secondaryText.opacity(0.55))
                 .frame(width: 44, height: 44)
                 .background {
                     if selected {
-                        Circle().fill(Theme.mainGradient)
+                        Circle().fill(Theme.vividGreen)
                     }
                 }
                 .overlay {
@@ -848,7 +1435,7 @@ private struct AppCalendarView: View {
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel(fullDateText(date))
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
@@ -968,7 +1555,7 @@ struct DayField: View {
                 RoundedRectangle(cornerRadius: DS.buttonRadius,
                                  style: .continuous)
                     .strokeBorder(showError ? Theme.dangerText
-                                  : focused ? Theme.accentText : Theme.surfaceStroke,
+                                  : focused ? Theme.vividGreen : Theme.surfaceStroke,
                                   lineWidth: focused || showError ? 2 : 1)
             )
             // Altura reservada: erro não move o restante do formulário.
@@ -1001,52 +1588,27 @@ struct DayField: View {
 /// do app. Maior que a folha antiga para leitura e toque confortáveis.
 private struct CalendarSheet<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
     let title: String
     var subtitle: String? = nil
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.spaceM) {
-            HStack(alignment: .center, spacing: DS.spaceM) {
-                VStack(alignment: .leading, spacing: DS.spaceXS) {
-                    Text(title).screenTitleStyle()
-                    if let subtitle {
-                        Text(subtitle)
-                            .secondaryStyle()
-                            .lineLimit(2)
-                    }
-                }
-                Spacer(minLength: DS.spaceS)
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .iconActionStyle()
-                        .background(Theme.surfaceFill, in: Circle())
-                        .overlay(Circle().strokeBorder(Theme.surfaceStroke,
-                                                       lineWidth: DS.hairline))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.secondaryText)
-                .accessibilityLabel("Fechar calendário")
+        VStack(alignment: .leading, spacing: 0) {
+            SheetHeader(title: title, subtitle: subtitle,
+                        eyebrow: "Data", icon: "calendar") { dismiss() }
+            ScrollView {
+                content()
+                    .padding(.horizontal, DS.space6)
+                    .padding(.bottom, DS.space6)
+                    .frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
             }
-            content()
-            Spacer(minLength: 0)
         }
-        .padding(DS.spaceL)
-        .frame(maxWidth: 540)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .appBackground()
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(DS.sheetRadius)
-        #endif
+        .sheetSurface()
         #if os(macOS)
-        .frame(minWidth: 480, minHeight: 640)
+        .frame(minWidth: 520, minHeight: 680)
         #endif
     }
-
-
 }
 
 
@@ -1084,8 +1646,7 @@ struct BudgetDonutView: View {
     var legendMinWidth: CGFloat = 128
     var legendRowHeight: CGFloat = 40
     var showLegendPercent: Bool = true
-    /// Linha sob o total no centro (ex.: "em dezembro"); ao tocar
-    /// numa fatia, o percentual do mês ocupa o lugar.
+    /// Linha fixa sob o total no centro (ex.: "em dezembro").
     var centerSubtitle: String? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1095,8 +1656,6 @@ struct BudgetDonutView: View {
     /// ponteiro está sobre a fatia ou a linha da legenda e limpa ao
     /// sair, sem apagar um destaque fixado pelo clique.
     @State private var hoverID: String?
-    @State private var progress: Double = 0
-    @State private var spin: Double = 0
 
     private var ringWidth: CGFloat { donutSize * 0.16 }
     private var depth: CGFloat { donutSize * 0.085 }
@@ -1104,54 +1663,73 @@ struct BudgetDonutView: View {
     /// Destaque vigente: hover manda enquanto o ponteiro está sobre
     /// o anel/legenda; fora dele, vale o clique fixado.
     private var highlightedID: String? { hoverID ?? selectedID }
-    private var selected: DonutSlice? {
-        slices.first { $0.id == highlightedID }
+
+    /// Fatias exibidas: no máximo 5. Acima disso as menores somam
+    /// em "Outras" no anel e na legenda, para a legenda caber
+    /// inteira sem rolagem interna e sem salto de altura.
+    private var displaySlices: [DonutSlice] {
+        guard slices.count > 5 else { return slices }
+        var top = Array(slices.prefix(4))
+        top.append(DonutSlice(
+            id: "__outras", label: "Outras",
+            value: slices.dropFirst(4).reduce(0) { $0 + $1.value },
+            color: Theme.secondaryText))
+        return top
     }
 
     private var signature: String {
-        slices.map { "\($0.id):\(Int($0.value.rounded()))" }.joined(separator: "|")
+        displaySlices.map { "\($0.id):\(Int($0.value.rounded()))" }.joined(separator: "|")
     }
 
     /// Frações de início/fim de cada fatia (0 no topo, sentido horário).
     private func fractions() -> [(slice: DonutSlice, start: Double, end: Double)] {
         guard total > 0 else { return [] }
         var cursor = 0.0
-        return slices.map { slice in
+        return displaySlices.map { slice in
             let share = max(slice.value, 0) / total
             defer { cursor += share }
             return (slice, cursor, cursor + share)
         }
     }
 
+    /// Altura fixa da legenda: 5 linhas sempre reservadas (as
+    /// menores somam em "Outras"). O quadro nunca aumenta nem
+    /// diminui ao trocar de mês ou interagir — o foco fica no
+    /// gráfico (pedido do Junior).
+    private var legendHeight: CGFloat {
+        legendRowHeight * 5 + DS.space1 * 4
+    }
+    /// Empilhado só quando o anel é pequeno (iPhone): decisão do
+    /// tamanho fixo recebido, nunca do conteúdo nem da largura
+    /// disponível no momento.
+    private var stacked: Bool { donutSize < 160 }
+
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: DS.space3) {
-                donut
-                legend.frame(minWidth: legendMinWidth)
-            }
-            VStack(alignment: .center, spacing: DS.spaceM) {
-                donut
-                legend
+        Group {
+            if stacked {
+                VStack(alignment: .center, spacing: DS.spaceM) {
+                    donut
+                    legend
+                }
+                .frame(height: donutSize + DS.spaceM + legendHeight)
+            } else {
+                HStack(alignment: .center, spacing: DS.space3) {
+                    donut
+                    legend.frame(width: legendMinWidth)
+                }
+                .frame(height: max(donutSize, legendHeight))
             }
         }
-        .onAppear { runEntrance() }
+        .frame(maxWidth: .infinity)
         .onChange(of: signature) { _, _ in
             if selectedID != nil,
-               !slices.contains(where: { $0.id == selectedID }) {
+               !displaySlices.contains(where: { $0.id == selectedID }) {
                 selectedID = nil
             }
             if hoverID != nil,
-               !slices.contains(where: { $0.id == hoverID }) {
+               !displaySlices.contains(where: { $0.id == hoverID }) {
                 hoverID = nil
             }
-            runEntrance()
-        }
-        .onChange(of: is3D) { _, _ in
-            guard !reduceMotion else { return }
-            withAnimation(.spring(response: 0.85, dampingFraction: 0.82)) {
-                spin += 360
-            }
-            runEntrance()
         }
     }
 
@@ -1160,10 +1738,9 @@ struct BudgetDonutView: View {
     private var donut: some View {
         ZStack {
             ring
-                .scaleEffect(x: is3D ? 1.06 : 1, y: is3D ? 0.74 : 1)
-                .rotationEffect(.degrees(spin))
+                .scaleEffect(x: is3D ? 1.04 : 1, y: is3D ? 0.84 : 1)
                 .animation(reduceMotion ? nil
-                           : .spring(response: 0.85, dampingFraction: 0.82),
+                           : .easeInOut(duration: 0.3),
                            value: is3D)
             centerLabel
         }
@@ -1205,19 +1782,17 @@ struct BudgetDonutView: View {
         let items = fractions()
         let gap = 0.006 // respiro entre fatias, em fração do círculo
         return ZStack {
-            ForEach(Array(items.enumerated()), id: \.element.slice.id) { index, item in
-                let local = sliceProgress(index: index)
+            ForEach(items, id: \.slice.id) { item in
                 let start = item.start + gap
                 let end = max(start, item.end - gap)
-                let shownEnd = start + (end - start) * local
+                let shownEnd = end
                 let dimmed = highlightedID != nil && highlightedID != item.slice.id
                 Circle()
                     .trim(from: start, to: shownEnd)
                     .stroke(
                         wall
-                            ? item.slice.color.opacity(dimmed ? 0.25 : 0.55)
-                            : (dimmed ? Theme.secondaryText.opacity(0.35)
-                                      : item.slice.color),
+                            ? item.slice.color.opacity(dimmed ? 0.18 : 0.55)
+                            : item.slice.color.opacity(dimmed ? 0.30 : 1),
                         style: StrokeStyle(lineWidth: ringWidth, lineCap: .round)
                     )
                     .overlay {
@@ -1231,79 +1806,60 @@ struct BudgetDonutView: View {
                     }
                     .rotationEffect(.degrees(-90))
                     .padding(ringWidth / 2 + 6)
-                    .offset(explodeOffset(for: item, wall: wall))
-                    .animation(reduceMotion ? nil
-                               : .spring(response: 0.45, dampingFraction: 0.75),
-                               value: highlightedID)
             }
         }
     }
 
-    /// Fatia selecionada avança para fora do anel (só a face superior).
-    private func explodeOffset(for item: (slice: DonutSlice, start: Double, end: Double),
-                               wall: Bool) -> CGSize {
-        guard !wall, highlightedID == item.slice.id else { return .zero }
-        let mid = (item.start + item.end) / 2 * 2 * Double.pi - Double.pi / 2
-        return CGSize(width: cos(mid) * 8, height: sin(mid) * 8)
-    }
 
-    private func sliceProgress(index: Int) -> Double {
-        if reduceMotion { return 1 }
-        return min(max(progress * 1.7 - Double(index) * 0.14, 0), 1)
-    }
-
-    private func runEntrance() {
-        guard !reduceMotion else { progress = 1; return }
-        progress = 0
-        withAnimation(.easeOut(duration: 0.9)) { progress = 1 }
-    }
 
     // MARK: Centro e legenda
 
     private var centerLabel: some View {
+        // Centro limpo e fixo: só o total do mês, sem caixa atrás
+        // e sem alternar texto no destaque (pedido do Junior: a
+        // caixa com texto trocando tirava a atenção do gráfico).
+        // A categoria em destaque aparece na legenda, que já tem
+        // nome, valor e percentual de cada fatia.
         VStack(spacing: DS.space1) {
-            Text(selected?.label ?? "Total")
-                .font(DS.caption)
+            Text("Total")
+                .font(DS.secondary.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
                 .lineLimit(1)
-            Text(money(selected?.value ?? total, hidden: hidden))
-                .font(DS.value)
+            Text(money(total, hidden: hidden))
+                .font(Font.system(size: 22, weight: .heavy))
+                .tracking(-0.4)
                 .monospacedDigit()
+                .foregroundStyle(Color.primary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentTransition(.numericText())
-                .animation(reduceMotion ? nil
-                           : .spring(response: 0.45, dampingFraction: 0.8),
-                           value: highlightedID)
-            if let selected, total > 0 {
-                Text("\(Int((selected.value / total * 100).rounded()))% do mês")
-                    .font(DS.caption)
-                    .foregroundStyle(Theme.secondaryText)
-            } else if let centerSubtitle {
+                .minimumScaleFactor(0.6)
+            if let centerSubtitle {
                 Text(centerSubtitle)
-                    .font(DS.caption)
+                    .font(DS.secondary)
                     .foregroundStyle(Theme.secondaryText)
                     .lineLimit(1)
             }
         }
-        .frame(width: donutSize - ringWidth * 2 - 14)
+        .frame(maxWidth: donutSize - ringWidth * 2 - 6)
+        .allowsHitTesting(false)
     }
 
     private var legend: some View {
+        // Legenda estável: 5 linhas sempre reservadas, sem rolagem
+        // interna e sem salto. Fonte do mesmo tamanho em repouso e
+        // em destaque (só o peso muda); as demais linhas esmaecem.
         VStack(alignment: .leading, spacing: DS.space1) {
-            ForEach(slices) { slice in
+            ForEach(displaySlices) { slice in
                 let dimmed = highlightedID != nil && highlightedID != slice.id
                 Button {
                     toggle(slice.id)
                 } label: {
                     HStack(spacing: DS.space3) {
                         Circle()
-                            .fill(dimmed ? Theme.secondaryText.opacity(0.35)
-                                         : slice.color)
+                            .fill(slice.color.opacity(dimmed ? 0.35 : 1))
                             .frame(width: 10, height: 10)
                         Text(slice.label)
-                            .font(highlightedID == slice.id
-                                  ? DS.itemTitle : DS.secondary.weight(.medium))
+                            .font(DS.secondary.weight(
+                                highlightedID == slice.id ? .bold : .medium))
                             .lineLimit(1)
                         Spacer(minLength: DS.space2)
                         Text(money(slice.value, hidden: hidden))
@@ -1315,17 +1871,17 @@ struct BudgetDonutView: View {
                             Text(total > 0
                                  ? "\(Int((slice.value / total * 100).rounded()))%"
                                  : "0%")
-                                .font(DS.secondary)
+                                .font(DS.secondary.weight(.bold))
                                 .monospacedDigit()
-                                .foregroundStyle(Theme.secondaryText)
-                                .frame(width: 44, alignment: .trailing)
+                                .foregroundStyle(Color.primary)
+                                .frame(width: 48, alignment: .trailing)
                         }
                     }
                     .frame(minHeight: legendRowHeight)
                     .contentShape(Rectangle())
                     .opacity(dimmed ? 0.55 : 1)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleButtonStyle())
                 // Hover na linha da legenda destaca a fatia; sair
                 // da linha limpa (o clique continua fixando).
                 .onHover { hovering in
@@ -1338,10 +1894,15 @@ struct BudgetDonutView: View {
                 .accessibilityLabel(accessibilityText(for: slice))
                 .accessibilityAddTraits(highlightedID == slice.id ? .isSelected : [])
             }
+            // Linhas vazias reservadas: altura igual com 1 ou 5
+            // categorias, em qualquer mês.
+            ForEach(0..<max(0, 5 - displaySlices.count), id: \.self) { _ in
+                Color.clear.frame(minHeight: legendRowHeight)
+                    .accessibilityHidden(true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25),
-                   value: highlightedID)
+        .frame(height: legendHeight)
     }
 
     private func accessibilityText(for slice: DonutSlice) -> String {
@@ -1356,18 +1917,14 @@ struct BudgetDonutView: View {
     // MARK: Toque
 
     private func toggle(_ id: String) {
-        withAnimation(reduceMotion ? nil
-                      : .spring(response: 0.45, dampingFraction: 0.75)) {
-            selectedID = selectedID == id ? nil : id
-        }
+        // Sem animação: destaque discreto e imediato, nada
+        // piscando nem saltando no gráfico.
+        selectedID = selectedID == id ? nil : id
     }
 
     private func setHover(_ id: String?) {
         guard hoverID != id else { return }
-        withAnimation(reduceMotion ? nil
-                      : .spring(response: 0.45, dampingFraction: 0.75)) {
-            hoverID = id
-        }
+        hoverID = id
     }
 
     /// Fatia sob um ponto do anel; nil no centro ou fora do anel.
@@ -1377,8 +1934,8 @@ struct BudgetDonutView: View {
         var dy = location.y - center
         // Desfaz o achatamento do modo 3D para achar a fatia certa.
         if is3D {
-            dx /= 1.06
-            dy /= 0.74
+            dx /= 1.04
+            dy /= 0.84
         }
         let radius = (dx * dx + dy * dy).squareRoot()
         let outer = donutSize / 2 - 6
@@ -1408,8 +1965,8 @@ struct DonutModeToggle: View {
 
     var body: some View {
         HStack(spacing: DS.space1) {
-            option(title: "3D", active: is3D) { is3D = true }
-            option(title: "Plano", active: !is3D) { is3D = false }
+            option(title: "3D", active: is3D) { withAnimation(.snappy) { is3D = true } }
+            option(title: "Plano", active: !is3D) { withAnimation(.snappy) { is3D = false } }
         }
         .padding(DS.space1)
         .background(Theme.secondaryText.opacity(0.14), in: Capsule())
@@ -1420,18 +1977,176 @@ struct DonutModeToggle: View {
         Button(action: action) {
             Text(title)
                 .font(DS.chip)
-                .foregroundStyle(active ? Color.white : Theme.secondaryText)
+                .foregroundStyle(active ? Theme.graphite : Theme.secondaryText)
                 .padding(.horizontal, DS.space3)
                 .frame(minHeight: 28)
                 .background {
                     if active {
-                        Capsule().fill(Theme.mainGradient)
+                        Capsule().fill(Theme.vividGreen)
                     }
                 }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleButtonStyle())
         .accessibilityLabel("Gráfico \(title)")
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+
+// MARK: - Lixeira animada (pedido do Junior, 31/12/2026)
+//
+// Botão de excluir bonito, vermelho vivo: ao tocar, uma bolinha de
+// papel cai dentro da lixeira, a tampa fecha e só então a ação de
+// exclusão roda (o card some depois da animação). Reduce Motion:
+// sem queda, ação imediata.
+
+struct TrashDeleteButton: View {
+    var label: String = "Excluir"
+    /// true mostra o texto ao lado do ícone (botão largo).
+    var showsTitle: Bool = false
+    var action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dropping = false
+    @State private var lidOpen = false
+    @State private var ballOffset: CGFloat = -22
+    @State private var ballOpacity: Double = 0
+    @State private var hovering = false
+
+    var body: some View {
+        Button {
+            guard !dropping else { return }
+            if reduceMotion { action(); return }
+            dropping = true
+            ballOffset = -22
+            ballOpacity = 1
+            withAnimation(.easeOut(duration: 0.18)) { lidOpen = true }
+            withAnimation(.easeIn(duration: 0.42).delay(0.10)) {
+                ballOffset = 2
+            }
+            withAnimation(.easeIn(duration: 0.14).delay(0.44)) {
+                ballOpacity = 0
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                withAnimation(.easeIn(duration: 0.16)) { lidOpen = false }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.78) {
+                dropping = false
+                withAnimation(.snappy) { action() }
+            }
+        } label: {
+            HStack(spacing: DS.space2) {
+                ZStack {
+                    Image(systemName: lidOpen ? "trash" : "trash.fill")
+                        .font(DS.iconFont)
+                        .rotationEffect(.degrees(lidOpen ? -8 : 0),
+                                        anchor: .topLeading)
+                    // Bolinha de papel caindo na lixeira.
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: .black.opacity(0.25), radius: 1, y: 1)
+                        .offset(y: ballOffset)
+                        .opacity(ballOpacity)
+                        .accessibilityHidden(true)
+                }
+                .frame(width: 24, height: 24)
+                if showsTitle {
+                    Text(label).font(DS.button).lineLimit(1)
+                }
+            }
+            .foregroundStyle(showsTitle ? Color.white : Theme.dangerRed)
+            .padding(.horizontal, showsTitle ? DS.space4 : 0)
+            .frame(minWidth: showsTitle ? nil : 44,
+                   maxWidth: showsTitle ? .infinity : nil,
+                   minHeight: DS.buttonHeight)
+            .background(showsTitle ? Theme.dangerRed : Theme.dangerRedFill,
+                        in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                             style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: DS.radiusM,
+                                      style: .continuous)
+                .strokeBorder(Theme.dangerRed.opacity(hovering ? 0.55 : 0.25),
+                              lineWidth: DS.hairline))
+            .scaleEffect(hovering && !reduceMotion ? 1.04 : 1)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.16),
+                       value: hovering)
+            .contentShape(RoundedRectangle(cornerRadius: DS.radiusM,
+                                           style: .continuous))
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .onHover { hovering = $0 }
+        .accessibilityLabel(label)
+    }
+}
+
+/// Card de saldo do topo (Contas, Cartões, Dívidas): moderno e
+/// proporcional, no formato do mockup — gradiente verde profundo →
+/// grafite, eyebrow, valor dominante e métricas secundárias em
+/// linha. Altura contida, sem dominar a tela.
+struct BalanceHeroCard: View {
+    let eyebrow: String
+    let value: Double
+    var hidden: Bool = false
+    var caption: String? = nil
+    var metrics: [(label: String, value: String)] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.space3) {
+            HStack(spacing: DS.space2) {
+                Circle().fill(Theme.vividGreen)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+                Text(eyebrow.uppercased())
+                    .font(DS.caption.weight(.bold))
+                    .tracking(1.6)
+                    .foregroundStyle(Color.white.opacity(0.75))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            MoneyText(value: value, hidden: hidden)
+                .font(Font.system(size: 36, weight: .heavy))
+                .tracking(-0.6)
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            if let caption {
+                Text(caption)
+                    .font(DS.secondary)
+                    .foregroundStyle(Color.white.opacity(0.75))
+                    .lineLimit(1)
+            }
+            if !metrics.isEmpty {
+                Hairline().opacity(0.35)
+                HStack(alignment: .top, spacing: DS.space6) {
+                    ForEach(Array(metrics.enumerated()), id: \.offset) { _, metric in
+                        VStack(alignment: .leading, spacing: DS.space1) {
+                            Text(metric.label)
+                                .font(DS.caption)
+                                .foregroundStyle(Color.white.opacity(0.65))
+                                .lineLimit(1)
+                            Text(metric.value)
+                                .font(DS.secondary.weight(.bold))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(DS.cardPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.mainGradient,
+                    in: RoundedRectangle(cornerRadius: DS.cardRadius,
+                                         style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: DS.cardRadius,
+                                  style: .continuous)
+            .strokeBorder(Theme.vividGreen.opacity(0.35),
+                          lineWidth: DS.hairline))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(hidden ? "\(eyebrow), valor oculto"
+                                   : "\(eyebrow): \(money(value, hidden: false))")
     }
 }

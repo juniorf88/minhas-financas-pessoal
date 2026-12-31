@@ -23,70 +23,59 @@ struct LoansView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DS.space6) {
-                ScreenHeader(title: "Empréstimos") {
-                    Button { showingNew = true } label: {
-                        Label("Adicionar", systemImage: "plus")
-                    }
-                    .primaryButton()
-                    .accessibilityLabel("Adicionar empréstimo")
+        ScreenScaffold {
+            ScreenHeader(title: "Empréstimos", eyebrow: "Dívidas", subtitle: "Parcelas e saldo devedor.") {
+                Button { showingNew = true } label: {
+                    Label("Adicionar", systemImage: "plus")
                 }
+                .primaryButton()
+                .accessibilityLabel("Adicionar empréstimo")
+            }
 
-                if loans.isEmpty {
-                    EmptyStateView(icon: "doc.text",
-                                   title: "Nenhuma dívida",
-                                   message: "Consignados, financiamentos e empréstimos pessoais.")
-                } else {
-                    summaryCard
+            if loans.isEmpty {
+                EmptyStateView(icon: "doc.text",
+                               title: "Nenhuma dívida",
+                               message: "Consignados, financiamentos e empréstimos pessoais.")
+            } else {
+                summaryCard
+                // Grade adaptativa: 2 colunas em tela larga,
+                // 1 coluna no estreito. Cards da mesma linha
+                // com a mesma altura.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320),
+                                             spacing: DS.space4)],
+                          spacing: DS.space4) {
                     ForEach(loans) { loan in
                         loanCard(loan)
                     }
                 }
             }
-            .padding(.horizontal, DS.space4)
-            .padding(.vertical, DS.space6)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
         }
-        .appBackground()
-        .navigationTitle("Dívidas")
-        .toolbar { AppToolbar() }
         .sheet(isPresented: $showingNew) { LoanFormView(loan: nil) }
         .sheet(item: $editing) { loan in LoanFormView(loan: loan) }
     }
 
     // MARK: - Resumo
 
+    /// Saldo total no hero do padrão, em largura total como nas
+    /// outras telas, acima da grade de dívidas.
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
-            VStack(alignment: .leading, spacing: DS.space2) {
-                Text("TOTAL DEVIDO")
-                    .font(DS.caption.weight(.semibold))
-                    .foregroundStyle(Theme.secondaryText)
-                Text(money(totalDebt, hidden: hideValues))
-                    .valueStyle(large: true)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            Hairline()
-            HStack(alignment: .top, spacing: DS.space4) {
-                MetricColumn(label: "Parcelas por mês",
-                             value: money(monthlyTotal, hidden: hideValues))
-                MetricColumn(label: "Próximo vencimento",
-                             value: nextDueDay.map { "Dia \($0)" } ?? "—")
-                MetricColumn(label: "Ativos",
+        BalanceHeroCard(eyebrow: "Total devido",
+                        value: totalDebt,
+                        hidden: hideValues,
+                        metrics: [
+                            (label: "Por mês",
+                             value: money(monthlyTotal, hidden: hideValues)),
+                            (label: "Vencimento",
+                             value: nextDueDay.map { "Dia \($0)" } ?? "—"),
+                            (label: "Ativos",
                              value: "\(activeLoans.count)")
-            }
-        }
-        .appCard()
-        .elevation(.floating)
+                        ])
     }
 
     // MARK: - Cartão de empréstimo
 
     private func loanCard(_ loan: Loan) -> some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
+        VStack(alignment: .leading, spacing: DS.space4) {
             HStack(alignment: .top, spacing: DS.space3) {
                 VStack(alignment: .leading, spacing: DS.space1) {
                     Text(loan.name)
@@ -108,17 +97,11 @@ struct LoansView: View {
                             .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressScaleButtonStyle())
                     .accessibilityLabel("Editar empréstimo \(loan.name)")
-                    Button { context.delete(loan) } label: {
-                        Image(systemName: "trash")
-                            .font(DS.iconFont)
-                            .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
-                            .contentShape(Rectangle())
+                    TrashDeleteButton(label: "Excluir empréstimo \(loan.name)") {
+                        context.delete(loan)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Theme.dangerText)
-                    .accessibilityLabel("Excluir empréstimo \(loan.name)")
                 }
             }
 
@@ -127,7 +110,7 @@ struct LoansView: View {
                     .font(DS.caption.weight(.semibold))
                     .foregroundStyle(Theme.secondaryText)
                 Text(money(loan.remainingBalance, hidden: hideValues))
-                    .valueStyle(large: true)
+                    .valueStyle()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -159,6 +142,10 @@ struct LoansView: View {
                              value: loan.payoffDate?.monthYearText ?? "—")
             }
 
+            // Empurra as ações para a base: cards da mesma linha
+            // da grade terminam no mesmo nível.
+            Spacer(minLength: 0)
+
             if !loan.isFinished {
                 HStack(spacing: DS.space3) {
                     Button {
@@ -166,14 +153,14 @@ struct LoansView: View {
                                                      loan.totalInstallments)
                     } label: {
                         Label("Registrar parcela", systemImage: "checkmark.circle")
-                            .frame(maxWidth: .infinity, minHeight: DS.space12)
+                            .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
                     }
                     .primaryButton()
                     Button {
                         loan.paidInstallments = max(loan.paidInstallments - 1, 0)
                     } label: {
                         Label("Desfazer", systemImage: "arrow.uturn.backward")
-                            .frame(minHeight: DS.space12)
+                            .frame(minHeight: DS.buttonHeight)
                     }
                     .secondaryButton()
                     .disabled(loan.paidInstallments == 0)
@@ -185,12 +172,15 @@ struct LoansView: View {
                     loan.paidInstallments = max(loan.paidInstallments - 1, 0)
                 } label: {
                     Label("Desfazer última parcela", systemImage: "arrow.uturn.backward")
-                        .frame(maxWidth: .infinity, minHeight: DS.space12)
+                        .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
                 }
                 .secondaryButton()
             }
         }
-        .appCard()
+        .padding(DS.space4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: .topLeading)
+        .glassCard()
     }
 
     /// Barra fina de progresso: trilha discreta, preenchimento em
@@ -231,13 +221,14 @@ struct LoanFormView: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetHeader(title: loan == nil ? "Adicionar empréstimo" : "Editar empréstimo",
-                        subtitle: type.rawValue) { dismiss() }
+                        subtitle: type.rawValue,
+                        eyebrow: "Dívidas", icon: "creditcard.fill",
+                        showsClose: false) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
                     GroupedCard {
                         FieldRow(label: "Nome", placeholder: "Ex.: Consignado Itaú",
                                  text: $name)
-                        Hairline()
                         FormRow(label: "Tipo") {
                             Picker("Tipo", selection: $type) {
                                 ForEach(LoanType.allCases) { Text($0.rawValue).tag($0) }
@@ -253,11 +244,9 @@ struct LoanFormView: View {
                         GroupedCard {
                             FieldRow(label: "Valor contratado (R$)", placeholder: "0,00",
                                      text: $totalText, decimal: true)
-                            Hairline()
-                            FieldRow(label: "Valor da parcela (R$)", placeholder: "0,00",
+                                FieldRow(label: "Valor da parcela (R$)", placeholder: "0,00",
                                      text: $installmentText, decimal: true)
-                            Hairline()
-                            FieldRow(label: "Juros ao mês % (opcional)", placeholder: "0,00",
+                                FieldRow(label: "Juros ao mês % (opcional)", placeholder: "0,00",
                                      text: $rateText, decimal: true)
                         }
                     }
@@ -267,13 +256,10 @@ struct LoanFormView: View {
                         GroupedCard {
                             StepperRow(label: "Total de parcelas",
                                        value: $totalInstallments, range: 1...120)
-                            Hairline()
-                            StepperRow(label: "Parcelas pagas",
+                                StepperRow(label: "Parcelas pagas",
                                        value: $paidInstallments, range: 0...120)
-                            Hairline()
-                            DayField(label: "Vencimento", day: $dueDay,
+                                DayField(label: "Vencimento", day: $dueDay,
                                      isValid: $dueDayValid)
-                                .padding(.vertical, DS.space3)
                         }
                     }
                 }
@@ -284,19 +270,14 @@ struct LoanFormView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .appBackground()
+        .sheetSurface()
         .safeAreaInset(edge: .bottom) {
-            Button { save() } label: {
-                Text(loan == nil ? "Adicionar empréstimo" : "Salvar alterações")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
-            }
-            .primaryButton()
-            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !dueDayValid)
-            .padding(.horizontal, DS.space6)
-            .padding(.vertical, DS.space3)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
+            SheetFooter(primaryTitle: loan == nil ? "Adicionar empréstimo"
+                            : "Salvar alterações",
+                        primaryDisabled: name.trimmingCharacters(in: .whitespaces).isEmpty
+                            || !dueDayValid,
+                        onCancel: { dismiss() },
+                        onPrimary: { save() })
         }
         .onAppear {
             if let loan {
@@ -311,7 +292,7 @@ struct LoanFormView: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 440, minHeight: 520)
+        .frame(minWidth: 520, minHeight: 640)
         #endif
     }
 
@@ -357,20 +338,52 @@ private struct StepperRow: View {
     var body: some View {
         HStack(spacing: DS.space3) {
             Text(label).itemTitleStyle()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             Spacer(minLength: DS.space2)
+            stepButton(icon: "minus", label: "Reduzir \(label.lowercased())",
+                       disabled: value <= range.lowerBound) {
+                value = max(value - 1, range.lowerBound)
+            }
             Text("\(value)")
                 .font(DS.value)
                 .monospacedDigit()
+                .frame(minWidth: 44)
                 .accessibilityHidden(true)
-            Stepper(label, value: $value, in: range)
-                .labelsHidden()
-                .fixedSize()
+            stepButton(icon: "plus", label: "Aumentar \(label.lowercased())",
+                       disabled: value >= range.upperBound) {
+                value = min(value + 1, range.upperBound)
+            }
         }
-        .frame(minHeight: DS.space12)
-        .padding(.vertical, DS.space2)
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, DS.space4)
+        .frame(minHeight: DS.fieldHeight)
+        .background(Theme.surfaceFill,
+                    in: RoundedRectangle(cornerRadius: DS.radiusM,
+                                         style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
+                .strokeBorder(Theme.surfaceStroke, lineWidth: DS.hairline)
+        )
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
         .accessibilityValue("\(value)")
     }
-}
 
+    private func stepButton(icon: String, label: String, disabled: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(DS.iconFont)
+                .foregroundStyle(Theme.accentText)
+                .frame(width: DS.iconButtonSize, height: DS.iconButtonSize)
+                .background(Theme.surfaceFill, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.surfaceStroke,
+                                               lineWidth: DS.hairline))
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .disabled(disabled)
+        .opacity(disabled ? DS.disabledOpacity : 1)
+        .accessibilityLabel(label)
+    }
+}

@@ -49,6 +49,10 @@ private struct EntryShell<Content: View>: View {
             .scrollIndicators(.hidden)
         }
         .appBackground()
+        .overlay(alignment: .topTrailing) {
+            ThemeToggleButton()
+                .padding(DS.space4)
+        }
         .tint(Theme.accentText)
         .preferredColorScheme(appearance == "dark" ? .dark
                               : appearance == "light" ? .light : nil)
@@ -108,7 +112,6 @@ private struct EntryHero: View {
     let wide: Bool
     let compact: Bool
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var appVersion: String {
@@ -198,11 +201,11 @@ private struct EntryHero: View {
         HStack(spacing: DS.space3) {
             brandTile
             VStack(alignment: .leading, spacing: DS.space1) {
-                Text("Controle Financeiro")
+                Text("Finanças")
                     .font(DS.cardTitleStrong)
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Text("Finanças pessoais")
+                Text("Controle pessoal")
                     .font(DS.caption)
                     .foregroundStyle(Color.white.opacity(0.72))
                     .lineLimit(1)
@@ -249,17 +252,20 @@ private struct EntryHero: View {
     }
 
     private func tree(size: CGFloat) -> some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(
-                    colors: [Theme.vividGreen.opacity(0.32), Color.clear],
-                    center: .center, startRadius: 0, endRadius: size * 0.55))
-                .frame(width: size * 1.1, height: size * 1.1)
-            TreeView(seed: 0, health: 0.82, animated: !reduceMotion)
-                .frame(width: size, height: size)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        // Árvore cheia realista, mesma imagem do card principal.
+        Image("TreeHealthy")
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: DS.cardRadius,
+                                        style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.cardRadius,
+                                 style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.14),
+                                  lineWidth: DS.hairline))
+            .shadow(color: Color.black.opacity(0.25), radius: 16, y: 6)
+            .accessibilityHidden(true)
     }
 }
 
@@ -293,7 +299,7 @@ private struct EntryField<Content: View>: View {
             .overlay(
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .strokeBorder(isError ? Theme.dangerText
-                                  : isFocused ? Theme.accentText
+                                  : isFocused ? Theme.vividGreen
                                   : Theme.surfaceStroke,
                                   lineWidth: isError || isFocused
                                   ? DS.focusRing : DS.hairline)
@@ -459,7 +465,7 @@ struct WelcomeView: View {
                     .overlay(Circle().strokeBorder(Theme.surfaceStroke,
                                                    lineWidth: DS.hairline))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel("Fechar prévia")
         }
         .padding(.horizontal, DS.space4)

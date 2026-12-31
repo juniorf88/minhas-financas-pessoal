@@ -27,17 +27,18 @@ struct TransactionFormView: View {
         VStack(spacing: 0) {
             SheetHeader(title: editing == nil ? "Adicionar lançamento" : "Editar lançamento",
                         subtitle: kind == .despesa ? "Despesa"
-                            : kind == .receita ? "Receita" : "Transferência") { dismiss() }
+                            : kind == .receita ? "Receita" : "Transferência",
+                        eyebrow: "Lançamento",
+                        icon: kind == .receita ? "arrow.down.left"
+                            : "arrow.up.right",
+                        showsClose: false) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
                     if kind != .transferencia {
-                    Picker("Tipo", selection: $kind) {
-                        Text("Despesa").tag(TransactionKind.despesa)
-                        Text("Receita").tag(TransactionKind.receita)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(minHeight: DS.buttonHeight)
+                    AppSegmentedControl(
+                        selection: $kind,
+                        options: [(.despesa, "Despesa"),
+                                  (.receita, "Receita")])
                     }
 
                     AmountCard(text: $amountText,
@@ -48,7 +49,6 @@ struct TransactionFormView: View {
                                  placeholder: kind == .despesa ? "Ex.: Mercado da semana" : "Ex.: Salário",
                                  text: $desc)
                         if kind == .despesa {
-                            Hairline()
                             FormRow(label: "Categoria") {
                                 Picker("Categoria", selection: $category) {
                                     ForEach(expenseCategories, id: \.self) { Text($0).tag($0) }
@@ -58,7 +58,6 @@ struct TransactionFormView: View {
                                 .tint(Theme.accentText)
                             }
                         }
-                        Hairline()
                         FormRow(label: "Conta") {
                             Picker("Conta", selection: $accountID) {
                                 Text("Sem conta").tag(UUID?.none)
@@ -70,9 +69,7 @@ struct TransactionFormView: View {
                             .pickerStyle(.menu)
                             .tint(Theme.accentText)
                         }
-                        Hairline()
                         DateField(label: "Data", date: $date)
-                            .padding(.vertical, DS.space2)
                     }
 
                     if editing != nil {
@@ -80,12 +77,9 @@ struct TransactionFormView: View {
                             showingDeleteConfirm = true
                         } label: {
                             Label("Excluir lançamento", systemImage: "trash")
-                                .font(DS.button)
-                                .foregroundStyle(Theme.dangerText)
-                                .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
-                                .contentShape(Rectangle())
+                                .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.plain)
+                        .destructiveButton()
                         .accessibilityLabel("Excluir este lançamento")
                     }
                 }
@@ -96,19 +90,15 @@ struct TransactionFormView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .appBackground()
+        .sheetSurface()
         .safeAreaInset(edge: .bottom) {
-            Button { save() } label: {
-                Text(editing != nil ? "Salvar alterações" : kind == .despesa ? "Adicionar despesa" : "Adicionar receita")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
-            }
-            .primaryButton()
-            .disabled(amount <= 0)
-            .padding(.horizontal, DS.space6)
-            .padding(.vertical, DS.space3)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
+            SheetFooter(
+                primaryTitle: editing != nil ? "Salvar alterações"
+                    : kind == .despesa ? "Adicionar despesa"
+                    : "Adicionar receita",
+                primaryDisabled: amount <= 0,
+                onCancel: { dismiss() },
+                onPrimary: { save() })
         }
         .onAppear {
             if let editing, !loaded {
@@ -124,16 +114,17 @@ struct TransactionFormView: View {
                 accountID = accounts.first(where: \.isMain)?.id ?? accounts.first?.id
             }
         }
-        .confirmationDialog("Excluir este lançamento?",
-                            isPresented: $showingDeleteConfirm,
-                            titleVisibility: .visible) {
-            Button("Excluir", role: .destructive) {
-                if let editing { context.delete(editing) }
-                dismiss()
-            }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("O valor sai do saldo e dos totais do mês. Não há como desfazer.")
+        .sheet(isPresented: $showingDeleteConfirm) {
+            ConfirmSheet(
+                title: "Excluir este lançamento?",
+                message: "O valor sai do saldo e dos totais do mês. Não há como desfazer.",
+                confirmTitle: "Excluir",
+                onConfirm: {
+                    if let editing { context.delete(editing) }
+                    showingDeleteConfirm = false
+                    dismiss()
+                },
+                onCancel: { showingDeleteConfirm = false })
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 460)
@@ -186,7 +177,9 @@ struct TransferFormView: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetHeader(title: "Transferir",
-                        subtitle: "Entre suas contas") { dismiss() }
+                        subtitle: "Entre suas contas",
+                        eyebrow: "Contas", icon: "arrow.left.arrow.right",
+                        showsClose: false) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
                     AmountCard(text: $amountText, accent: Theme.accentText)
@@ -202,7 +195,6 @@ struct TransferFormView: View {
                             .tint(Theme.accentText)
                         }
                         HStack(spacing: DS.space3) {
-                            Hairline()
                             Button {
                                 let origin = fromID
                                 fromID = toID
@@ -217,9 +209,8 @@ struct TransferFormView: View {
                                                                    lineWidth: DS.hairline))
                                     .contentShape(Circle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressScaleButtonStyle())
                             .accessibilityLabel("Inverter contas de origem e destino")
-                            Hairline()
                         }
                         FormRow(label: "Para") {
                             Picker("Para", selection: $toID) {
@@ -246,19 +237,12 @@ struct TransferFormView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .appBackground()
+        .sheetSurface()
         .safeAreaInset(edge: .bottom) {
-            Button { save() } label: {
-                Text("Transferir")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
-            }
-            .primaryButton()
-            .disabled(!isValid)
-            .padding(.horizontal, DS.space6)
-            .padding(.vertical, DS.space3)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(.ultraThinMaterial)
+            SheetFooter(primaryTitle: "Transferir",
+                        primaryDisabled: !isValid,
+                        onCancel: { dismiss() },
+                        onPrimary: { save() })
         }
         #if os(macOS)
         .frame(minWidth: 420, minHeight: 340)
@@ -308,7 +292,8 @@ struct MonthReportView: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetHeader(title: "Relatório do mês",
-                        subtitle: monthTitle) { dismiss() }
+                        subtitle: monthTitle,
+                        eyebrow: "Resumo", icon: "doc.text") { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
                     summaryCard
@@ -326,7 +311,7 @@ struct MonthReportView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .appBackground()
+        .sheetSurface()
         #if os(macOS)
         .frame(minWidth: 440, minHeight: 480)
         #endif
@@ -335,9 +320,7 @@ struct MonthReportView: View {
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: DS.space6) {
             VStack(alignment: .leading, spacing: DS.space2) {
-                Text("SALDO DO MÊS")
-                    .font(DS.caption.weight(.semibold))
-                    .foregroundStyle(Theme.secondaryText)
+                Eyebrow(text: "Saldo do mês")
                 Text(money(balance, hidden: hideValues))
                     .valueStyle(large: true)
                     .foregroundStyle(balance >= 0 ? Color.primary : Theme.dangerText)
@@ -377,7 +360,7 @@ struct MonthReportView: View {
                 Image(systemName: Theme.categoryIcon(category))
                     .font(DS.iconFont)
                     .foregroundStyle(Theme.categoryColor(category))
-                    .frame(width: 32, height: 32)
+                    .frame(width: 36, height: 36)
                     .background(Theme.categoryColor(category).opacity(0.14),
                                 in: RoundedRectangle(cornerRadius: DS.radiusS,
                                                      style: .continuous))
@@ -395,16 +378,9 @@ struct MonthReportView: View {
                     .monospacedDigit()
                     .lineLimit(1)
             }
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.surfaceFill)
-                    Capsule()
-                        .fill(Theme.categoryColor(category))
-                        .frame(width: geometry.size.width * min(max(fraction, 0), 1))
-                }
-            }
-            .frame(height: DS.space1)
-            .accessibilityHidden(true)
+            ThinProgressBar(fraction: fraction,
+                            color: Theme.categoryColor(category),
+                            height: DS.space1)
         }
         .padding(.vertical, DS.space4)
         .accessibilityElement(children: .combine)
@@ -446,7 +422,7 @@ private struct AmountCard: View {
         .appCard()
         .overlay(
             RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous)
-                .strokeBorder(focused ? accent : Color.clear, lineWidth: DS.focusRing)
+                .strokeBorder(focused ? Theme.vividGreen : Color.clear, lineWidth: DS.focusRing)
         )
         .contentShape(Rectangle())
         .onTapGesture { focused = true }
