@@ -138,7 +138,7 @@ struct SettingsView: View {
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space8)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -183,8 +183,9 @@ struct SettingsView: View {
             .padding(.vertical, DS.space4)
             Hairline()
             VStack(alignment: .leading, spacing: DS.space2) {
-                Text("Nome")
-                    .font(DS.caption.weight(.semibold))
+                Text("NOME")
+                    .font(DS.chip)
+                    .tracking(0.8)
                     .foregroundStyle(Theme.secondaryText)
                     .accessibilityHidden(true)
                 TextField("Seu nome", text: $userName)
@@ -333,9 +334,7 @@ struct PINSetupView: View {
                         SecureFieldRow(label: "Novo PIN", text: $pin)
                         SecureFieldRow(label: "Repita o PIN", text: $confirmation)
                     }
-                    .padding(.horizontal, DS.space6)
-                    .padding(.vertical, DS.space4)
-                    .glassCard()
+                    .appCard()
                     if let error {
                         Text(error)
                             .font(DS.secondary.weight(.semibold))
@@ -346,7 +345,7 @@ struct PINSetupView: View {
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -390,7 +389,7 @@ private struct SettingsSection<Content: View>: View {
             Text(title.uppercased())
                 .font(DS.caption.weight(.semibold))
                 .foregroundStyle(Theme.secondaryText)
-                .padding(.horizontal, DS.space1)
+                .lineLimit(1)
             VStack(spacing: 0) { content() }
                 .padding(.horizontal, DS.space6)
                 .glassCard()
@@ -398,7 +397,6 @@ private struct SettingsSection<Content: View>: View {
                 Text(footer)
                     .captionStyle()
                     .lineSpacing(DS.captionLineSpacing)
-                    .padding(.horizontal, DS.space1)
             }
         }
     }
@@ -445,13 +443,19 @@ private struct SettingsButtonRow: View {
                     Text(value)
                         .font(DS.secondary)
                         .foregroundStyle(Theme.secondaryText)
+                        .lineLimit(1)
                 }
-                if !destructive {
-                    Image(systemName: "chevron.right")
-                        .font(DS.iconFontS)
-                        .foregroundStyle(Theme.secondaryText)
-                        .accessibilityHidden(true)
+                // Coluna do chevron reservada também na linha
+                // destrutiva: a borda direita alinha em todas.
+                Group {
+                    if !destructive {
+                        Image(systemName: "chevron.right")
+                            .font(DS.iconFontS)
+                            .foregroundStyle(Theme.secondaryText)
+                    }
                 }
+                .frame(width: DS.space4)
+                .accessibilityHidden(true)
             }
             .frame(minHeight: DS.space12)
             .padding(.vertical, DS.space2)

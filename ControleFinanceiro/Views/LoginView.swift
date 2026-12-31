@@ -292,7 +292,7 @@ private struct EntryField<Content: View>: View {
                 content()
             }
             .padding(.horizontal, DS.space4)
-            .frame(minHeight: DS.space12 + DS.space2)
+            .frame(minHeight: DS.fieldHeight)
             .background(Theme.surfaceFill,
                         in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
@@ -398,7 +398,7 @@ struct WelcomeView: View {
 
             Button(action: start) {
                 Text(isPreview ? "Fechar prévia" : "Começar")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
+                    .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
             }
             .primaryButton()
             .disabled(!isPreview && trimmedName.isEmpty)
@@ -406,7 +406,7 @@ struct WelcomeView: View {
             if isPreview {
                 Button { onClose?() } label: {
                     Text("Voltar sem alterar nada")
-                        .frame(maxWidth: .infinity, minHeight: DS.space12)
+                        .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
                 }
                 .secondaryButton()
             }
@@ -610,7 +610,7 @@ struct LoginView: View {
                     Label("Usar \(biometry)",
                           systemImage: biometry == "Face ID"
                           ? "faceid" : "touchid")
-                        .frame(maxWidth: .infinity, minHeight: DS.space12)
+                        .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
                 }
                 .primaryButton()
             }
@@ -685,14 +685,14 @@ struct LoginView: View {
         if biometry != nil {
             Button { verifyPIN() } label: {
                 Text("Entrar com PIN")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
+                    .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
             }
             .secondaryButton()
             .disabled(pin.isEmpty)
         } else {
             Button { verifyPIN() } label: {
                 Text("Entrar com PIN")
-                    .frame(maxWidth: .infinity, minHeight: DS.space12)
+                    .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
             }
             .primaryButton()
             .disabled(pin.isEmpty)

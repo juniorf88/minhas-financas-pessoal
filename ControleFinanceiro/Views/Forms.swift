@@ -34,12 +34,16 @@ struct TransactionFormView: View {
                         showsClose: false) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
-                    if kind != .transferencia {
+                    // Seletor sempre presente (inativo na
+                    // transferência): o valor não muda de posição
+                    // entre editar despesa, receita e transferência.
                     AppSegmentedControl(
                         selection: $kind,
                         options: [(.despesa, "Despesa"),
                                   (.receita, "Receita")])
-                    }
+                    .opacity(kind == .transferencia ? DS.disabledOpacity : 1)
+                    .disabled(kind == .transferencia)
+                    .accessibilityHidden(kind == .transferencia)
 
                     AmountCard(text: $amountText,
                                accent: kind == .despesa ? Theme.dangerText : Theme.accentText)
@@ -48,16 +52,20 @@ struct TransactionFormView: View {
                         FieldRow(label: "Descrição",
                                  placeholder: kind == .despesa ? "Ex.: Mercado da semana" : "Ex.: Salário",
                                  text: $desc)
-                        if kind == .despesa {
-                            FormRow(label: "Categoria") {
-                                Picker("Categoria", selection: $category) {
-                                    ForEach(expenseCategories, id: \.self) { Text($0).tag($0) }
-                                }
-                                .labelsHidden()
-                                .pickerStyle(.menu)
-                                .tint(Theme.accentText)
+                        // Categoria sempre presente (inativa fora da
+                        // despesa): Conta e Data não sobem ao trocar
+                        // o tipo do lançamento.
+                        FormRow(label: "Categoria") {
+                            Picker("Categoria", selection: $category) {
+                                ForEach(expenseCategories, id: \.self) { Text($0).tag($0) }
                             }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .tint(Theme.accentText)
                         }
+                        .opacity(kind == .despesa ? 1 : DS.disabledOpacity)
+                        .disabled(kind != .despesa)
+                        .accessibilityHidden(kind != .despesa)
                         FormRow(label: "Conta") {
                             Picker("Conta", selection: $accountID) {
                                 Text("Sem conta").tag(UUID?.none)
@@ -86,7 +94,7 @@ struct TransactionFormView: View {
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -212,6 +220,8 @@ struct TransferFormView: View {
                             .buttonStyle(PressScaleButtonStyle())
                             .accessibilityLabel("Inverter contas de origem e destino")
                         }
+                        .padding(.horizontal, DS.space4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         FormRow(label: "Para") {
                             Picker("Para", selection: $toID) {
                                 Text("Selecionar").tag(UUID?.none)
@@ -223,17 +233,22 @@ struct TransferFormView: View {
                         }
                     }
 
-                    if fromID != nil, fromID == toID {
-                        Text("Escolha contas diferentes para origem e destino.")
-                            .font(DS.caption)
-                            .foregroundStyle(Theme.warningText)
-                            .padding(.horizontal, DS.space1)
-                    }
+                    // Linha reservada: o aviso não desloca o rodapé.
+                    Text(fromID != nil && fromID == toID
+                         ? "Escolha contas diferentes para origem e destino."
+                         : " ")
+                        .font(DS.caption)
+                        .foregroundStyle(Theme.warningText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity, minHeight: DS.space4,
+                               alignment: .leading)
+                        .accessibilityHidden(!(fromID != nil && fromID == toID))
                 }
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -307,7 +322,7 @@ struct MonthReportView: View {
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -318,7 +333,7 @@ struct MonthReportView: View {
     }
 
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
+        VStack(alignment: .leading, spacing: DS.space4) {
             VStack(alignment: .leading, spacing: DS.space2) {
                 Eyebrow(text: "Saldo do mês")
                 Text(money(balance, hidden: hideValues))
@@ -348,8 +363,7 @@ struct MonthReportView: View {
                 categoryRow(category: item.0, total: item.1)
             }
         }
-        .padding(.horizontal, DS.space6)
-        .glassCard()
+        .appCard()
     }
 
     private func categoryRow(category: String, total: Double) -> some View {
@@ -377,12 +391,12 @@ struct MonthReportView: View {
                     .itemTitleStyle()
                     .monospacedDigit()
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             ThinProgressBar(fraction: fraction,
-                            color: Theme.categoryColor(category),
-                            height: DS.space1)
+                            color: Theme.categoryColor(category))
         }
-        .padding(.vertical, DS.space4)
+        .padding(.vertical, DS.space3)
         .accessibilityElement(children: .combine)
     }
 }
@@ -398,7 +412,8 @@ private struct AmountCard: View {
     var body: some View {
         VStack(spacing: DS.space2) {
             Text("VALOR")
-                .font(DS.caption.weight(.semibold))
+                .font(DS.chip)
+                .tracking(0.8)
                 .foregroundStyle(Theme.secondaryText)
             HStack(alignment: .firstTextBaseline, spacing: DS.space2) {
                 Spacer(minLength: 0)

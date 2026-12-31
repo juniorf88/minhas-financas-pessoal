@@ -107,7 +107,8 @@ struct LoansView: View {
 
             VStack(alignment: .leading, spacing: DS.space2) {
                 Text("SALDO DEVEDOR")
-                    .font(DS.caption.weight(.semibold))
+                    .font(DS.chip)
+                    .tracking(0.8)
                     .foregroundStyle(Theme.secondaryText)
                 Text(money(loan.remainingBalance, hidden: hideValues))
                     .valueStyle()
@@ -116,7 +117,9 @@ struct LoansView: View {
             }
 
             VStack(alignment: .leading, spacing: DS.space2) {
-                progressBar(percent: loan.paidPercent)
+                ThinProgressBar(fraction: loan.paidPercent / 100,
+                                color: Theme.accentText,
+                                hidden: hideValues)
                 HStack(spacing: DS.space3) {
                     Text("\(Int(loan.paidPercent.rounded()))% quitado")
                         .font(DS.caption.weight(.semibold))
@@ -126,6 +129,8 @@ struct LoansView: View {
                     Text("\(loan.paidInstallments) de \(loan.totalInstallments) parcelas")
                         .captionStyle()
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
 
@@ -175,30 +180,20 @@ struct LoansView: View {
                         .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
                 }
                 .secondaryButton()
+            } else {
+                // Rodapé reservado: quitado sem parcela registrada
+                // não encurta o card da fileira.
+                Color.clear.frame(height: DS.buttonHeight)
+                    .accessibilityHidden(true)
             }
         }
-        .padding(DS.space4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity,
-               alignment: .topLeading)
-        .glassCard()
+        // Altura travada (304 + respiro do card) e respiro padrão
+        // de card (24), como nas outras telas.
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: 304)
+        .appCard()
     }
 
-    /// Barra fina de progresso: trilha discreta, preenchimento em
-    /// acento verde (fino, sem virar fundo).
-    private func progressBar(percent: Double) -> some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(Theme.surfaceFill)
-                Capsule()
-                    .fill(Theme.accentText)
-                    .frame(width: geometry.size.width
-                           * min(max(percent, 0), 100) / 100)
-            }
-        }
-        .frame(height: DS.space1)
-        .accessibilityHidden(true)
-    }
 }
 
 // MARK: - Formulário de empréstimo
@@ -266,7 +261,7 @@ struct LoanFormView: View {
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }

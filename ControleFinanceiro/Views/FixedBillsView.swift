@@ -117,7 +117,8 @@ struct FixedBillsView: View {
                 summaryItem("FALTA", pending,
                             color: pending > 0 ? Theme.dangerText : Theme.accentText)
             }
-            thinBar(fraction: fraction, color: Theme.accentText)
+            ThinProgressBar(fraction: fraction, color: Theme.accentText,
+                            hidden: hideValues)
             HStack(spacing: DS.space2) {
                 Text("\(Int((fraction * 100).rounded()))% pago")
                 Spacer(minLength: DS.space2)
@@ -151,13 +152,9 @@ struct FixedBillsView: View {
     private var verticalHairline: some View {
         Rectangle()
             .fill(Theme.surfaceStroke)
-            .frame(width: DS.hairline, height: DS.space8)
+            // Mesma altura do bloco de métrica ao lado (rótulo+valor).
+            .frame(width: DS.hairline, height: 44)
             .accessibilityHidden(true)
-    }
-
-    /// Barra fina de progresso: trilha discreta, acento verde.
-    private func thinBar(fraction: Double, color: Color) -> some View {
-        ThinProgressBar(fraction: fraction, color: color, height: DS.space1)
     }
 
     // MARK: - Lista agrupada
@@ -228,7 +225,7 @@ struct FixedBillsView: View {
                     .monospacedDigit()
                     .foregroundStyle(paid ? Theme.secondaryText : Color.primary)
                     .lineLimit(1)
-                    .padding(.top, DS.space2)
+                    .minimumScaleFactor(0.7)
                 HStack(spacing: 0) {
                     Button { editing = bill } label: {
                         Image(systemName: "pencil").iconActionStyle()
@@ -246,6 +243,7 @@ struct FixedBillsView: View {
             }
         }
         .padding(.vertical, DS.space2)
+        .frame(minHeight: 80)
         .accessibilityElement(children: .contain)
     }
 
@@ -306,7 +304,7 @@ struct FixedBillFormView: View {
                 .appCard()
                 .padding(.horizontal, DS.space6)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -349,17 +347,18 @@ struct FixedBillFormView: View {
                     .submitLabel(.next)
                     .onSubmit { focusedField = .amount }
                     .accessibilityLabel("Nome da conta fixa")
-                if !name.isEmpty {
-                    Button { name = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(width: DS.iconButtonSize,
-                                   height: DS.iconButtonSize)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .accessibilityLabel("Limpar nome")
+                Button { name = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.secondaryText)
+                        .frame(width: DS.iconButtonSize,
+                               height: DS.iconButtonSize)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(PressScaleButtonStyle())
+                .opacity(name.isEmpty ? 0 : 1)
+                .disabled(name.isEmpty)
+                .accessibilityLabel("Limpar nome")
+                .accessibilityHidden(name.isEmpty)
             }
             .padding(.leading, DS.space4)
             .frame(minHeight: DS.fieldHeight)
@@ -395,8 +394,9 @@ struct FixedBillFormView: View {
                     .minimumScaleFactor(0.8)
             }
             .foregroundStyle(selected ? Theme.graphite : Color.primary)
+            .padding(.horizontal, DS.space2)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: DS.buttonHeight)
+            .frame(height: DS.buttonHeight)
             .background {
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .fill(selected
@@ -472,9 +472,10 @@ struct FixedBillFormView: View {
                 }
                 VStack(alignment: .leading, spacing: DS.space1) {
                     Text(name).itemTitleStyle().lineLimit(1)
-                    if let detail {
-                        Text(detail).captionStyle().lineLimit(1)
-                    }
+                    // Linha reservada: "Sem conta" alinha com as
+                    // opções que têm detalhe.
+                    Text(detail ?? " ").captionStyle().lineLimit(1)
+                        .accessibilityHidden(detail == nil)
                 }
                 Spacer(minLength: DS.space2)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -483,7 +484,7 @@ struct FixedBillFormView: View {
                     .opacity(selected ? 1 : 0.4)
             }
             .padding(.horizontal, DS.space4)
-            .frame(minHeight: 56)
+            .frame(height: DS.selectorRowHeight)
             .background(Theme.surfaceFill,
                         in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
             .overlay(

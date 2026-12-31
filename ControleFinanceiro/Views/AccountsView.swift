@@ -111,6 +111,7 @@ struct AccountsView: View {
                     Text(account.name)
                         .font(DS.cardTitleStrong)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                     Text(account.isMain
                          ? "\(account.type.rawValue) · Principal"
                          : account.type.rawValue)
@@ -155,6 +156,7 @@ struct AccountsView: View {
                         .foregroundStyle(Theme.secondaryText)
                         .monospacedDigit()
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
 
@@ -191,7 +193,11 @@ struct AccountsView: View {
                                     : "Definir \(account.name) como principal")
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Altura travada (232 + respiro do card): cards da mesma
+        // fileira terminam no mesmo nível, qualquer que seja o
+        // nome ou o saldo; o Spacer empurra o rodapé para a base.
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: 232)
         .appCard()
         .accessibilityElement(children: .contain)
     }
@@ -207,6 +213,7 @@ struct AccountsView: View {
                 .font(DS.secondary.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 }
@@ -264,7 +271,7 @@ struct AccountFormView: View {
                 .appCard()
                 .padding(.horizontal, DS.space6)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -310,17 +317,20 @@ struct AccountFormView: View {
                     .submitLabel(.next)
                     .onSubmit { focusedField = .balance }
                     .accessibilityLabel("Nome da conta")
-                if !name.isEmpty {
-                    Button { name = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(width: DS.iconButtonSize,
-                                   height: DS.iconButtonSize)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .accessibilityLabel("Limpar nome")
+                // Botão sempre presente (invisível sem texto): o
+                // campo não muda de largura ao digitar/apagar.
+                Button { name = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.secondaryText)
+                        .frame(width: DS.iconButtonSize,
+                               height: DS.iconButtonSize)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(PressScaleButtonStyle())
+                .opacity(name.isEmpty ? 0 : 1)
+                .disabled(name.isEmpty)
+                .accessibilityLabel("Limpar nome")
+                .accessibilityHidden(name.isEmpty)
             }
             .padding(.leading, DS.space4)
             .frame(minHeight: DS.fieldHeight)
@@ -355,13 +365,16 @@ struct AccountFormView: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
+                    // Duas linhas reservadas: "Dinheiro" (1 linha)
+                    // e "Conta Corrente" (2) têm o mesmo card.
+                    .frame(height: 40)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(DS.iconFont)
                     .opacity(selected ? 1 : 0.35)
             }
             .foregroundStyle(selected ? Theme.graphite : Color.primary)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 96)
+            .frame(height: 112)
             .background {
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .fill(selected

@@ -205,10 +205,12 @@ struct CardView: View {
                         .itemTitleStyle()
                     Text("Netflix, Spotify e afins entram na fatura todo mês, sem lançamento manual.")
                         .captionStyle()
+                        .lineLimit(2)
+                        .frame(height: 32, alignment: .topLeading)
                 }
                 Spacer(minLength: DS.space2)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(subscriptions.enumerated()),
@@ -243,10 +245,12 @@ struct CardView: View {
                         .itemTitleStyle()
                     Text("Parcelas e assinaturas mês a mês, por cartão.")
                         .captionStyle()
+                        .lineLimit(2)
+                        .frame(height: 32, alignment: .topLeading)
                 }
                 Spacer(minLength: DS.space2)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(purchases.enumerated()),
@@ -417,7 +421,7 @@ struct CardView: View {
                     color: available < 0
                         ? Theme.dangerText
                         : Theme.vividGreen,
-                    hidden: hideValues, height: DS.space1,
+                    hidden: hideValues,
                     trackColor: Color.white.opacity(0.18))
                 HStack(spacing: DS.space2) {
                     Text("Uso \(usagePercent)%")
@@ -427,6 +431,7 @@ struct CardView: View {
                 .font(DS.caption)
                 .foregroundStyle(muted)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
             }
 
             Spacer(minLength: 0)
@@ -438,9 +443,11 @@ struct CardView: View {
 
             HStack(spacing: DS.space4) {
                 Label("Vence dia \(card.dueDay)", systemImage: "calendar.badge.clock")
-                if card.hasClosingDay {
-                    Label("Fecha dia \(card.closingDay)", systemImage: "lock.fill")
-                }
+                // Rótulo sempre presente (invisível sem fechamento):
+                // o rodapé não muda de largura entre cartões.
+                Label("Fecha dia \(card.closingDay)", systemImage: "lock.fill")
+                    .opacity(card.hasClosingDay ? 1 : 0)
+                    .accessibilityHidden(!card.hasClosingDay)
                 Spacer(minLength: DS.space2)
                 Button { paying = card } label: {
                     Label("Pagar fatura", systemImage: "checkmark.circle")
@@ -462,8 +469,12 @@ struct CardView: View {
             .font(DS.caption)
             .foregroundStyle(muted)
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Altura travada (288 + respiro): mesma fileira, mesmo
+        // nível de rodapé, com ou sem dia de fechamento.
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: 288)
         .padding(DS.space6)
         .background(Theme.mainGradient,
                     in: RoundedRectangle(cornerRadius: DS.radiusL, style: .continuous))
@@ -511,6 +522,9 @@ struct CardView: View {
                         StatusChip(text: status, color: Theme.secondaryText)
                     }
                 }
+                // Altura do chip reservada: ativa, pausada e
+                // encerrada têm a mesma linha.
+                .frame(minHeight: 24)
                 Text(detail)
                     .captionStyle()
                     .lineLimit(1)
@@ -523,9 +537,16 @@ struct CardView: View {
                     .foregroundStyle(subscription.isActive && !subscription.isEnded
                                      ? Color.primary : Theme.secondaryText)
                     .lineLimit(1)
-                    .padding(.top, DS.space2)
+                    .minimumScaleFactor(0.7)
                 HStack(spacing: 0) {
-                    if !subscription.isEnded {
+                    if subscription.isEnded {
+                        // Espaço do pausar reservado: editar/excluir
+                        // não deslocam na assinatura encerrada.
+                        Color.clear
+                            .frame(width: DS.iconButtonSize,
+                                   height: DS.iconButtonSize)
+                            .accessibilityHidden(true)
+                    } else {
                         Button { togglePause(subscription) } label: {
                             Image(systemName: subscription.isActive
                                   ? "pause.circle" : "play.circle")
@@ -551,6 +572,7 @@ struct CardView: View {
             }
         }
         .padding(.vertical, DS.space2)
+        .frame(minHeight: 80)
         .accessibilityElement(children: .contain)
     }
 
@@ -584,7 +606,7 @@ struct CardView: View {
                 ThinProgressBar(
                     fraction: Double(purchase.paidInstallments)
                         / Double(max(purchase.installments, 1)),
-                    color: Theme.accentText, height: DS.space1)
+                    color: Theme.accentText)
                     .padding(.top, DS.space1)
             }
             Spacer(minLength: DS.space2)
@@ -595,9 +617,10 @@ struct CardView: View {
                     .foregroundStyle(purchase.isFinished
                                      ? Theme.secondaryText : Color.primary)
                     .lineLimit(1)
-                    .padding(.top, DS.space2)
+                    .minimumScaleFactor(0.7)
                 Text(purchase.purchaseDate.shortText)
                     .captionStyle()
+                    .lineLimit(1)
                 HStack(spacing: 0) {
                     Button {
                         // Cobrança de assinatura se edita na assinatura.
@@ -627,6 +650,7 @@ struct CardView: View {
             }
         }
         .padding(.vertical, DS.space2)
+        .frame(minHeight: 96)
         .accessibilityElement(children: .contain)
     }
 }
@@ -695,7 +719,7 @@ struct CardFormView: View {
                 .appCard()
                 .padding(.horizontal, DS.space6)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -734,17 +758,18 @@ struct CardFormView: View {
                     .submitLabel(.next)
                     .onSubmit { focusedField = .limit }
                     .accessibilityLabel("Nome do banco")
-                if !name.isEmpty {
-                    Button { name = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(width: DS.iconButtonSize,
-                                   height: DS.iconButtonSize)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .accessibilityLabel("Limpar nome")
+                Button { name = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.secondaryText)
+                        .frame(width: DS.iconButtonSize,
+                               height: DS.iconButtonSize)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(PressScaleButtonStyle())
+                .opacity(name.isEmpty ? 0 : 1)
+                .disabled(name.isEmpty)
+                .accessibilityLabel("Limpar nome")
+                .accessibilityHidden(name.isEmpty)
             }
             .padding(.leading, DS.space4)
             .frame(minHeight: DS.fieldHeight)
@@ -775,13 +800,14 @@ struct CardFormView: View {
                 Image(systemName: option.icon)
                     .font(DS.iconFontL)
                 Text(option.rawValue).font(DS.button)
+                    .lineLimit(1).minimumScaleFactor(0.85)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(DS.iconFont)
                     .opacity(selected ? 1 : 0.35)
             }
             .foregroundStyle(selected ? Theme.graphite : Color.primary)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 56)
+            .frame(height: DS.selectorRowHeight)
             .background {
                 RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous)
                     .fill(selected
@@ -828,7 +854,7 @@ struct CardFormView: View {
                         radius: 1, y: 0.5)
                 .padding(.horizontal, DS.space1)
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: DS.buttonHeight)
+                .frame(height: DS.buttonHeight)
                 .background {
                     Capsule()
                         .fill(selected
@@ -1079,7 +1105,7 @@ struct CardPurchaseFormView: View {
                 .appCard()
                 .padding(.horizontal, DS.space6)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -1120,17 +1146,18 @@ struct CardPurchaseFormView: View {
                     .submitLabel(.next)
                     .onSubmit { focusedField = .amount }
                     .accessibilityLabel("Descrição da compra")
-                if !desc.isEmpty {
-                    Button { desc = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.secondaryText)
-                            .frame(width: DS.iconButtonSize,
-                                   height: DS.iconButtonSize)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScaleButtonStyle())
-                    .accessibilityLabel("Limpar descrição")
+                Button { desc = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.secondaryText)
+                        .frame(width: DS.iconButtonSize,
+                               height: DS.iconButtonSize)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(PressScaleButtonStyle())
+                .opacity(desc.isEmpty ? 0 : 1)
+                .disabled(desc.isEmpty)
+                .accessibilityLabel("Limpar descrição")
+                .accessibilityHidden(desc.isEmpty)
             }
             .padding(.leading, DS.space4)
             .frame(minHeight: DS.fieldHeight)
@@ -1254,10 +1281,11 @@ struct CardPurchaseFormView: View {
                         .font(DS.secondary.weight(.semibold))
                         .monospacedDigit()
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
-                .frame(minWidth: 104, alignment: .trailing)
+                .frame(width: 104, alignment: .trailing)
             }
-            .frame(minHeight: 56)
+            .frame(minHeight: DS.selectorRowHeight)
             // Altura reservada: o erro não move o restante do formulário.
             Text(parsedInstallments == nil
                  ? "Informe de 1 a 48 parcelas." : " ")
@@ -1299,7 +1327,7 @@ struct CardPurchaseFormView: View {
         return Button {
             withAnimation(.easeInOut(duration: 0.18)) { cardID = card.id }
         } label: {
-            HStack(spacing: DS.space4) {
+            HStack(spacing: DS.space3) {
                 InstitutionBadge(name: card.name, type: .corrente, size: 36)
                 VStack(alignment: .leading, spacing: DS.space1) {
                     Text(card.name).itemTitleStyle().lineLimit(1)
@@ -1317,7 +1345,7 @@ struct CardPurchaseFormView: View {
                     .opacity(selected ? 1 : 0.4)
             }
             .padding(.horizontal, DS.space4)
-            .frame(minHeight: 56)
+            .frame(height: DS.selectorRowHeight)
             .background(Theme.surfaceFill,
                         in: RoundedRectangle(cornerRadius: DS.radiusM,
                                              style: .continuous))
@@ -1343,6 +1371,7 @@ struct CardPurchaseFormView: View {
             Text(summaryText)
                 .font(DS.secondary.weight(.semibold))
                 .lineLimit(2)
+                .frame(minHeight: 40, alignment: .leading)
             Spacer(minLength: DS.space2)
         }
         .padding(DS.space4)
@@ -1507,9 +1536,12 @@ struct SubscriptionFormView: View {
                                 .labelsHidden()
                                 .tint(Theme.vividGreen)
                         }
-                        if hasEndDate {
-                                DateField(label: "Fim", date: $endDate)
-                        }
+                        // Linha sempre presente: ligar/desligar não
+                        // desloca "Ativa" nem o restante do popup.
+                        DateField(label: "Fim", date: $endDate)
+                            .opacity(hasEndDate ? 1 : DS.disabledOpacity)
+                            .disabled(!hasEndDate)
+                            .accessibilityHidden(!hasEndDate)
                         FormRow(label: "Ativa") {
                             Toggle("Ativa", isOn: $isActive)
                                 .labelsHidden()
@@ -1523,7 +1555,7 @@ struct SubscriptionFormView: View {
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -1625,7 +1657,7 @@ struct PayInvoiceView: View {
                 }
                 .padding(.horizontal, DS.space6)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -1716,9 +1748,8 @@ struct PayInvoiceView: View {
                 }
                 VStack(alignment: .leading, spacing: DS.space1) {
                     Text(name).itemTitleStyle().lineLimit(1)
-                    if let detail {
-                        Text(detail).captionStyle().lineLimit(1)
-                    }
+                    Text(detail ?? " ").captionStyle().lineLimit(1)
+                        .accessibilityHidden(detail == nil)
                 }
                 Spacer(minLength: DS.space2)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -1727,7 +1758,7 @@ struct PayInvoiceView: View {
                     .opacity(selected ? 1 : 0.4)
             }
             .padding(.horizontal, DS.space4)
-            .frame(minHeight: 56)
+            .frame(height: DS.selectorRowHeight)
             .background(Theme.surfaceFill,
                         in: RoundedRectangle(cornerRadius: DS.radiusM, style: .continuous))
             .overlay(

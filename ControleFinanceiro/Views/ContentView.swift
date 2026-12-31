@@ -268,18 +268,23 @@ struct ContentView: View {
                           : DS.secondary.weight(.medium))
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                if isPanel {
-                    Image(systemName: isActive
-                          ? "chevron.left" : "chevron.right")
-                        .font(DS.iconFontS)
-                        .foregroundStyle(isActive
-                                         ? Theme.accentText
-                                         : Theme.secondaryText)
-                        .accessibilityHidden(true)
+                // Coluna do chevron reservada em todos os itens:
+                // o texto trunca no mesmo ponto com ou sem painel.
+                Group {
+                    if isPanel {
+                        Image(systemName: isActive
+                              ? "chevron.left" : "chevron.right")
+                            .font(DS.iconFontS)
+                            .foregroundStyle(isActive
+                                             ? Theme.accentText
+                                             : Theme.secondaryText)
+                    }
                 }
+                .frame(width: DS.space4)
+                .accessibilityHidden(true)
             }
             .padding(.horizontal, DS.space3)
-            .frame(minHeight: 44)
+            .frame(height: DS.buttonHeight)
             .foregroundStyle(isActive ? Color.primary
                              : Theme.secondaryText)
             .background(isActive
@@ -353,6 +358,9 @@ struct ContentView: View {
                         .font(DS.caption)
                         .foregroundStyle(Theme.secondaryText)
                         .lineLimit(2)
+                        // Duas linhas reservadas: Ajuda e
+                        // Configurações têm o mesmo cabeçalho.
+                        .frame(height: 32, alignment: .topLeading)
                 }
                 Spacer(minLength: DS.space2)
                 Button { closePanel() } label: {
@@ -501,7 +509,7 @@ struct HelpTopicList: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, DS.space3)
-            .frame(minHeight: 52)
+            .frame(height: 52)
             .foregroundStyle(isSelected ? Color.primary
                              : Theme.secondaryText)
             .background(isSelected
@@ -619,7 +627,7 @@ struct EmptyStateView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(DS.space8)
+        .padding(DS.cardPadding)
         .glassCard()
     }
 }

@@ -110,9 +110,10 @@ struct ExpensesView: View {
                                title: "Sem lançamentos neste mês",
                                message: "Use Nova transação para lançar uma despesa ou receita.")
             } else {
-                if !monthExpenses.isEmpty {
-                    chartCard
-                }
+                // Card do gráfico sempre presente (anel vazio sem
+                // despesas): trocar de mês não remove o bloco nem
+                // desloca o extrato para cima.
+                chartCard
 
                 CardHeader(title: "Extrato do mês", icon: "list.bullet") {
                     Text(monthTransactions.count == 1
@@ -222,6 +223,8 @@ struct ExpensesView: View {
                                  ? Theme.accentText : Color.primary)
                 .monospacedDigit()
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .layoutPriority(1)
             Button { editing = transaction } label: {
                 Image(systemName: "pencil").iconActionStyle()
             }
@@ -236,6 +239,7 @@ struct ExpensesView: View {
             .accessibilityLabel("Excluir lançamento \(transaction.desc)")
         }
         .padding(.vertical, DS.space3)
+        .frame(minHeight: 68)
         .contentShape(Rectangle())
         .onTapGesture { editing = transaction }
         .accessibilityElement(children: .contain)

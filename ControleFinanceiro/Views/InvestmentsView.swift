@@ -48,11 +48,16 @@ struct InvestmentsView: View {
                 summaryCard
                 marketPanel
                 positionsHeader
-                if let refreshMessage {
-                    Text(refreshMessage)
-                        .font(DS.caption)
-                        .foregroundStyle(Theme.warningText)
-                }
+                // Linha reservada: a mensagem de falha não empurra
+                // a lista de posições para baixo.
+                Text(refreshMessage ?? " ")
+                    .font(DS.caption)
+                    .foregroundStyle(Theme.warningText)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, minHeight: 32,
+                           alignment: .leading)
+                    .accessibilityHidden(refreshMessage == nil)
                 positionsCard
             }
         }
@@ -106,8 +111,8 @@ struct InvestmentsView: View {
             }
 
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 168), spacing: DS.space3)],
-                alignment: .leading, spacing: DS.space3
+                columns: [GridItem(.adaptive(minimum: 168), spacing: DS.space4)],
+                alignment: .leading, spacing: DS.space4
             ) {
                 marketCell(label: "Dólar", caption: "Comercial",
                            indicator: market?.dollar,
@@ -225,8 +230,11 @@ struct InvestmentsView: View {
                     .frame(minHeight: 26)
             }
         }
+        // Altura travada: com cotação, sem cotação ou buscando,
+        // a célula da grade tem o mesmo tamanho.
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: 88)
         .padding(DS.space4)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surfaceFill,
                     in: RoundedRectangle(cornerRadius: DS.radiusM,
                                          style: .continuous))
@@ -265,8 +273,8 @@ struct InvestmentsView: View {
     // MARK: - Resumo
 
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: DS.space6) {
-            HStack(alignment: .center, spacing: DS.space6) {
+        VStack(alignment: .leading, spacing: DS.space4) {
+            HStack(alignment: .center, spacing: DS.space4) {
                 VStack(alignment: .leading, spacing: DS.space2) {
                     Text("PATRIMÔNIO")
                         .font(DS.caption.weight(.semibold))
@@ -277,11 +285,21 @@ struct InvestmentsView: View {
                         .minimumScaleFactor(0.7)
                     Text("Investido \(money(totalInvested, hidden: hideValues))")
                         .secondaryStyle()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 Spacer(minLength: DS.space2)
-                if byType.count > 1 {
-                    allocationDonut
+                // Espaço do anel sempre reservado: 1 tipo ou vários,
+                // o resumo não muda de altura nem de largura útil.
+                Group {
+                    if byType.isEmpty {
+                        Color.clear
+                    } else {
+                        allocationDonut
+                    }
                 }
+                .frame(width: 120, height: 120)
+                .accessibilityHidden(true)
             }
 
             Hairline()
@@ -297,7 +315,7 @@ struct InvestmentsView: View {
                              value: "\(investments.count)")
             }
 
-            if byType.count > 1 {
+            if !byType.isEmpty {
                 Hairline()
                 VStack(spacing: DS.space3) {
                     ForEach(byType, id: \.type) { item in
@@ -344,8 +362,8 @@ struct InvestmentsView: View {
                 .itemTitleStyle()
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(minWidth: 88, alignment: .trailing)
+                .minimumScaleFactor(0.7)
+                .frame(width: 112, alignment: .trailing)
         }
         .accessibilityElement(children: .combine)
     }
@@ -405,8 +423,7 @@ struct InvestmentsView: View {
                 investmentRow(investment)
             }
         }
-        .padding(.horizontal, DS.space6)
-        .glassCard()
+        .appCard()
     }
 
     private func investmentRow(_ investment: Investment) -> some View {
@@ -437,14 +454,17 @@ struct InvestmentsView: View {
                     .itemTitleStyle()
                     .monospacedDigit()
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text("\(investment.result >= 0 ? "+" : "")\(money(investment.result, hidden: hideValues)) (\(percentText(investment.resultPercent)))")
                     .font(DS.caption)
                     .monospacedDigit()
                     .foregroundStyle(investment.result >= 0 ? Theme.accentText : Theme.dangerText)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text("\(share.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "pt_BR"))))% da carteira")
                     .captionStyle()
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             Button { editing = investment } label: {
                 Image(systemName: "pencil")
@@ -456,7 +476,8 @@ struct InvestmentsView: View {
             .buttonStyle(PressScaleButtonStyle())
             .accessibilityLabel("Editar ativo \(investment.name)")
         }
-        .padding(.vertical, DS.space4)
+        .padding(.vertical, DS.space3)
+        .frame(minHeight: 86)
         .contentShape(Rectangle())
         .onTapGesture { editing = investment }
         .accessibilityAction(named: "Editar ativo") { editing = investment }
@@ -527,17 +548,20 @@ struct InvestmentFormView: View {
                 VStack(alignment: .leading, spacing: DS.space6) {
                     typeSelector
 
-                    if type.usesTicker {
-                        VStack(alignment: .leading, spacing: DS.space2) {
-                            FormSectionLabel(text: "Buscar no Yahoo Finance")
-                            GroupedCard {
-                                searchRow
-                                ForEach(searchResults) { result in
-                                            searchResultRow(result)
-                                }
+                    // Busca sempre presente (inativa nos tipos sem
+                    // ticker): trocar o tipo não desloca "Dados".
+                    VStack(alignment: .leading, spacing: DS.space2) {
+                        FormSectionLabel(text: "Buscar no Yahoo Finance")
+                        GroupedCard {
+                            searchRow
+                            ForEach(searchResults) { result in
+                                        searchResultRow(result)
                             }
                         }
                     }
+                    .opacity(type.usesTicker ? 1 : DS.disabledOpacity)
+                    .disabled(!type.usesTicker)
+                    .accessibilityHidden(!type.usesTicker)
 
                     VStack(alignment: .leading, spacing: DS.space2) {
                         FormSectionLabel(text: "Dados")
@@ -552,17 +576,16 @@ struct InvestmentFormView: View {
                             FieldRow(label: "Preço atual (R$)", placeholder: "0,00",
                                      text: $currentText, decimal: true)
                         }
-                        if type.usesTicker {
-                            Text("Preço médio e preço atual vêm da cotação ao selecionar o ativo. Apague e digite o valor real quando quiser: a cotação não sobrescreve o preço médio digitado.")
-                                .captionStyle()
-                                .padding(.horizontal, DS.space1)
-                        }
+                        Text("Preço médio e preço atual vêm da cotação ao selecionar o ativo. Apague e digite o valor real quando quiser: a cotação não sobrescreve o preço médio digitado.")
+                            .captionStyle()
+                            .opacity(type.usesTicker ? 1 : DS.disabledOpacity)
+                            .accessibilityHidden(!type.usesTicker)
                     }
                 }
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -618,7 +641,9 @@ struct InvestmentFormView: View {
                     .minimumScaleFactor(0.8)
             }
             .foregroundStyle(selected ? Theme.graphite : Color.primary)
-            .frame(maxWidth: .infinity, minHeight: DS.buttonHeight)
+            .padding(.horizontal, DS.space2)
+            .frame(maxWidth: .infinity)
+            .frame(height: DS.buttonHeight)
             .background {
                 Capsule().fill(selected
                                ? AnyShapeStyle(Theme.vividGreen)
@@ -694,7 +719,7 @@ struct InvestmentFormView: View {
         }
         .padding(.horizontal, DS.space6)
         .padding(.vertical, DS.space3)
-        .frame(maxWidth: 560)
+        .frame(maxWidth: DS.sheetContentWidth)
         .frame(maxWidth: .infinity)
         .background {
             Rectangle()
@@ -738,7 +763,12 @@ struct InvestmentFormView: View {
                     // busca a cotação do mesmo jeito.
                     Task { await applyQuote(ticker: ticker) }
                 }
-            if isSearching { ProgressView().controlSize(.small) }
+            // Espaço do indicador reservado: buscar não muda a
+            // largura do campo.
+            Group {
+                if isSearching { ProgressView().controlSize(.small) }
+            }
+            .frame(width: 20, height: 20)
         }
         .padding(.horizontal, DS.space4)
         .frame(minHeight: DS.fieldHeight)

@@ -167,6 +167,12 @@ enum DS {
     /// Respiro interno generoso dos cards de conteúdo (mockup).
     static let cardPadding = space6
     static let cardSpacing = space4
+    /// Largura única do conteúdo de popups/folhas: cabeçalho,
+    /// corpo e rodapé alinham nas mesmas bordas em todo popup.
+    static let sheetContentWidth: CGFloat = 560
+    /// Altura única das linhas selecionáveis de popup (conta,
+    /// cartão): mesma em todas as opções, com ou sem detalhe.
+    static let selectorRowHeight: CGFloat = 56
     // Raios: uma família, do menor ao maior
     static let radiusXS: CGFloat = 4    // barras, miniaturas
     static let radiusS: CGFloat = 8     // tiles de ícone, campos internos
@@ -363,13 +369,19 @@ struct ScreenHeader<Action: View>: View {
                 action()
             }
             VStack(alignment: .leading, spacing: DS.space1) {
-                if let eyebrow { Eyebrow(text: eyebrow) }
+                // Linhas reservadas: cabeçalho com ou sem eyebrow/
+                // subtítulo tem a mesma altura em todas as telas.
+                if let eyebrow {
+                    Eyebrow(text: eyebrow)
+                } else {
+                    Color.clear.frame(height: DS.space4)
+                        .accessibilityHidden(true)
+                }
                 Text(title).screenTitleStyle()
                     .lineLimit(1).minimumScaleFactor(0.8)
-                if let subtitle {
-                    Text(subtitle).secondaryStyle().lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
+                Text(subtitle ?? " ").secondaryStyle().lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityHidden(subtitle == nil)
             }
         }
         .padding(.bottom, DS.space2)
@@ -422,8 +434,10 @@ struct CardHeader<Action: View>: View {
         HStack(alignment: .center, spacing: DS.space3) {
             VStack(alignment: .leading, spacing: DS.space1) {
                 Text(title).cardTitleStyle().lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 if let subtitle {
                     Text(subtitle).captionStyle().lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
             }
             Spacer(minLength: DS.spaceS)
@@ -559,6 +573,7 @@ struct MetricCard: View {
                     .foregroundStyle(valueColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
+                    .layoutPriority(1)
                 Text(caption).captionStyle().lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -677,9 +692,10 @@ struct MetricBlock: View {
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            if let detail {
-                Text(detail).captionStyle().lineLimit(1)
-            }
+            // Linha reservada: métricas lado a lado terminam no
+            // mesmo nível com ou sem detalhe.
+            Text(detail ?? " ").captionStyle().lineLimit(1)
+                .accessibilityHidden(detail == nil)
         }
         .accessibilityElement(children: .combine)
     }
@@ -754,7 +770,7 @@ struct FormSectionLabel: View {
         Text(text.uppercased())
             .font(DS.caption.weight(.semibold))
             .foregroundStyle(Theme.secondaryText)
-            .padding(.horizontal, DS.space1)
+            .lineLimit(1)
     }
 }
 
@@ -765,7 +781,8 @@ struct MetricColumn: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.space1) {
-            Text(label).captionStyle()
+            Text(label).captionStyle().lineLimit(1)
+                .minimumScaleFactor(0.85)
             Text(value)
                 .itemTitleStyle()
                 .monospacedDigit()
@@ -785,9 +802,9 @@ struct GroupedCard<Content: View>: View {
     var body: some View {
         // Card sólido do mockup com campos em caixa dentro:
         // respiro de 24 nas laterais e entre os campos.
-        VStack(spacing: DS.space3) { content() }
+        VStack(spacing: DS.space4) { content() }
             .padding(.horizontal, DS.space6)
-            .padding(.vertical, DS.space4)
+            .padding(.vertical, DS.space6)
             .glassCard()
     }
 }
@@ -873,7 +890,7 @@ struct SheetHeader: View {
     var body: some View {
         HStack(alignment: .center, spacing: DS.space4) {
             if let leading {
-                leading
+                leading.frame(width: 56, height: 56)
             } else if let icon {
                 Image(systemName: icon)
                     .font(DS.iconFontL)
@@ -889,19 +906,29 @@ struct SheetHeader: View {
                                           lineWidth: DS.hairline)
                     )
                     .accessibilityHidden(true)
+            } else {
+                // Espaço reservado: título começa na mesma coluna
+                // com ou sem ícone/marca no cabeçalho.
+                Color.clear.frame(width: 56, height: 56)
+                    .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: DS.space1) {
-                Breadcrumb(current: title)
-                if let eyebrow { Eyebrow(text: eyebrow) }
-                Text(title).screenTitleStyle()
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.75)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let subtitle {
-                    Text(subtitle).secondaryStyle()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                Breadcrumb(current: breadcrumb ?? title)
+                if let eyebrow {
+                    Eyebrow(text: eyebrow)
+                } else {
+                    Color.clear.frame(height: DS.space4)
+                        .accessibilityHidden(true)
                 }
+                // Uma linha sempre: título longo reduz a fonte em
+                // vez de empurrar o corpo do popup para baixo.
+                Text(title).screenTitleStyle()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(subtitle ?? " ").secondaryStyle()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .accessibilityHidden(subtitle == nil)
             }
             Spacer(minLength: DS.space2)
             if showsClose {
@@ -918,12 +945,19 @@ struct SheetHeader: View {
                 }
                 .buttonStyle(PressScaleButtonStyle())
                 .accessibilityLabel("Fechar")
+            } else {
+                // Espaço reservado: a largura do título não muda
+                // entre popup com fechar e popup com rodapé.
+                Color.clear
+                    .frame(width: DS.iconButtonSize,
+                           height: DS.iconButtonSize)
+                    .accessibilityHidden(true)
             }
         }
         .padding(.horizontal, DS.space6)
         .padding(.top, DS.space6)
         .padding(.bottom, DS.space4)
-        .frame(maxWidth: 560)
+        .frame(maxWidth: DS.sheetContentWidth)
         .frame(maxWidth: .infinity)
     }
 }
@@ -939,9 +973,12 @@ struct SheetFooter: View {
 
     var body: some View {
         HStack(spacing: DS.space3) {
-            Button("Cancelar", action: onCancel)
-                .secondaryButton()
-                .frame(maxWidth: .infinity)
+            Button(action: onCancel) {
+                Text("Cancelar")
+                    .frame(maxWidth: .infinity)
+            }
+            .secondaryButton()
+            .frame(maxWidth: .infinity)
             Button(action: onPrimary) {
                 Text(primaryTitle)
                     .frame(maxWidth: .infinity)
@@ -952,7 +989,7 @@ struct SheetFooter: View {
         }
         .padding(.horizontal, DS.space6)
         .padding(.vertical, DS.space3)
-        .frame(maxWidth: 560)
+        .frame(maxWidth: DS.sheetContentWidth)
         .frame(maxWidth: .infinity)
         .background {
             Rectangle()
@@ -1004,14 +1041,17 @@ struct ConfirmSheet: View {
                         }
                         .destructiveButton()
                     }
-                    Button("Cancelar", action: onCancel)
-                        .secondaryButton()
-                        .frame(maxWidth: .infinity)
+                    Button(action: onCancel) {
+                        Text("Cancelar")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .secondaryButton()
+                    .frame(maxWidth: .infinity)
                 }
             }
             .padding(.horizontal, DS.space6)
             .padding(.bottom, DS.space6)
-            .frame(maxWidth: 560)
+            .frame(maxWidth: DS.sheetContentWidth)
             .frame(maxWidth: .infinity)
             Spacer(minLength: 0)
         }
@@ -1067,10 +1107,12 @@ struct AppSegmentedControl<Value: Hashable>: View {
                 } label: {
                     Text(option.title)
                         .font(DS.button)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(selected ? Theme.graphite
                                          : Theme.secondaryText)
                         .frame(maxWidth: .infinity,
-                               minHeight: DS.buttonHeight)
+                               height: DS.buttonHeight)
                         .background {
                             if selected {
                                 Capsule().fill(Theme.vividGreen)
@@ -1112,6 +1154,7 @@ struct AppButtonStyle: ButtonStyle {
         configuration.label
             .font(DS.button)
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, kind == .tertiary ? DS.spaceS : DS.spaceM)
             .frame(minHeight: DS.buttonHeight)
             .foregroundStyle(foreground)
@@ -1207,13 +1250,14 @@ struct MonthSelector: View {
                     .font(DS.button)
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Image(systemName: "chevron.down")
                     .font(DS.iconFontS)
                     .foregroundStyle(Theme.secondaryText)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, DS.space4)
-            .frame(minWidth: 196, minHeight: DS.buttonHeight)
+            .frame(width: 216, height: DS.buttonHeight)
             .background(Theme.surfaceFill, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.surfaceStroke,
                                             lineWidth: DS.hairline))
@@ -1258,11 +1302,13 @@ struct DateField: View {
                     .font(DS.iconFont)
                     .foregroundStyle(Theme.accentText)
                     .accessibilityHidden(true)
-                Text(label).itemTitleStyle()
+                Text(label).itemTitleStyle().lineLimit(1)
                 Spacer(minLength: DS.spaceS)
                 Text(dateText)
                     .font(DS.button)
                     .foregroundStyle(Theme.accentText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Image(systemName: "chevron.down")
                     .font(DS.iconFontS)
                     .foregroundStyle(Theme.secondaryText)
@@ -1495,7 +1541,7 @@ struct DayField: View {
     @State private var touched = false
 
     /// Altura total do campo (rótulo + caixa + legenda reservada).
-    static let height: CGFloat = 110
+    static let height: CGFloat = 108
 
     private var parsed: Int? {
         guard let value = Int(text), (1...31).contains(value) else { return nil }
@@ -1506,9 +1552,11 @@ struct DayField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.spaceS) {
-            Text(label)
-                .font(DS.button)
+            Text(label.uppercased())
+                .font(DS.chip)
+                .tracking(0.8)
                 .foregroundStyle(Theme.secondaryText)
+                .lineLimit(1)
                 .accessibilityHidden(true)
             HStack(spacing: DS.spaceS) {
                 Image(systemName: icon)
@@ -1547,7 +1595,7 @@ struct DayField: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, DS.spaceM)
-            .frame(minHeight: 60)
+            .frame(height: DS.fieldHeight)
             .background(Theme.surfaceFill,
                         in: RoundedRectangle(cornerRadius: DS.buttonRadius,
                                              style: .continuous))
@@ -1564,7 +1612,9 @@ struct DayField: View {
                  : "Em meses curtos, vale o último dia do mês.")
                 .font(DS.caption)
                 .foregroundStyle(showError ? Theme.dangerText : Theme.secondaryText)
-                .frame(height: 16, alignment: .leading)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(height: DS.space4, alignment: .leading)
         }
         .frame(height: DayField.height, alignment: .top)
         .onAppear {
@@ -1600,7 +1650,7 @@ private struct CalendarSheet<Content: View>: View {
                 content()
                     .padding(.horizontal, DS.space6)
                     .padding(.bottom, DS.space6)
-                    .frame(maxWidth: 560)
+                    .frame(maxWidth: DS.sheetContentWidth)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -1978,8 +2028,8 @@ struct DonutModeToggle: View {
             Text(title)
                 .font(DS.chip)
                 .foregroundStyle(active ? Theme.graphite : Theme.secondaryText)
-                .padding(.horizontal, DS.space3)
-                .frame(minHeight: 28)
+                .lineLimit(1)
+                .frame(width: 64, height: 28)
                 .background {
                     if active {
                         Capsule().fill(Theme.vividGreen)
@@ -2110,29 +2160,35 @@ struct BalanceHeroCard: View {
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-            if let caption {
-                Text(caption)
-                    .font(DS.secondary)
-                    .foregroundStyle(Color.white.opacity(0.75))
-                    .lineLimit(1)
-            }
+            // Linha reservada: herói com ou sem legenda tem a
+            // mesma altura em Contas, Cartões e Dívidas.
+            Text(caption ?? " ")
+                .font(DS.secondary)
+                .foregroundStyle(Color.white.opacity(0.75))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .accessibilityHidden(caption == nil)
             if !metrics.isEmpty {
                 Hairline().opacity(0.35)
-                HStack(alignment: .top, spacing: DS.space6) {
+                HStack(alignment: .top, spacing: DS.space4) {
                     ForEach(Array(metrics.enumerated()), id: \.offset) { _, metric in
                         VStack(alignment: .leading, spacing: DS.space1) {
                             Text(metric.label)
                                 .font(DS.caption)
                                 .foregroundStyle(Color.white.opacity(0.65))
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                             Text(metric.value)
                                 .font(DS.secondary.weight(.bold))
                                 .monospacedDigit()
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.7)
                         }
+                        // Colunas de largura igual: a posição de
+                        // cada métrica não depende do valor vizinho.
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Spacer(minLength: 0)
                 }
             }
         }

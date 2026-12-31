@@ -285,11 +285,10 @@ struct OverviewView: View {
     // MARK: Orçamento no card menor da grade (único da tela)
 
     /// Mesmo desenho do MetricCard (rótulo, tile de ícone, valor
-    /// grande, barra fina), com o conteúdo do antigo card largo
-    /// em forma compacta: meta como valor principal, percentual
-    /// restante ao lado, utilizado e restante em linha própria e
-    /// barra mais fina (4, contra 6 do MetricCard). Toque abre o
-    /// editor da meta, como antes.
+    /// grande, barra fina de 6), com o conteúdo do antigo card
+    /// largo em forma compacta: meta como valor principal,
+    /// percentual restante ao lado e utilizado/restante em linha
+    /// própria reservada. Toque abre o editor da meta.
     private var budgetMetricCard: some View {
         Button {
             showingBudgetEditor = true
@@ -333,7 +332,7 @@ struct OverviewView: View {
                     .padding(.top, DS.space1)
                 ThinProgressBar(fraction: budgetFraction,
                                 color: budgetBarColor,
-                                hidden: hideValues, height: 4)
+                                hidden: hideValues)
                     .padding(.top, DS.space2)
             }
             .padding(DS.cardPadding)
@@ -364,12 +363,16 @@ struct OverviewView: View {
                 .foregroundStyle(Theme.secondaryText)
                 .monospacedDigit()
                 .lineLimit(1)
-            VStack(alignment: .leading, spacing: DS.space1) {
+            VStack(alignment: .leading, spacing: 0) {
                 budgetDetailRow(label: "Utilizado", value: monthExpensesTotal)
                 budgetDetailRow(label: "Restante",
                                 value: monthlyBudget > 0 ? budgetRemaining : nil)
             }
         }
+        // Duas linhas reservadas: valor e barra ficam no mesmo
+        // nível na largura larga (1 linha) e na estreita (2),
+        // sem estourar os 168 da fileira.
+        .frame(height: 32, alignment: .bottomLeading)
     }
 
     private func budgetDetailRow(label: String, value: Double?) -> some View {
@@ -815,11 +818,12 @@ struct OverviewView: View {
                         .frame(maxWidth: .infinity, minHeight: 52,
                                alignment: .leading)
                 }
+                // Três linhas de 52 sempre reservadas, vazias ou não.
                 ForEach(0..<3, id: \.self) { index in
                     if index < accounts.count {
                         accountRow(accounts[index])
-                    } else if !accounts.isEmpty {
-                        Color.clear.frame(height: 48)
+                    } else if index > 0 || !accounts.isEmpty {
+                        Color.clear.frame(height: 52)
                             .accessibilityHidden(true)
                     }
                 }
@@ -1169,8 +1173,9 @@ struct BudgetEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.space6) {
                     VStack(alignment: .leading, spacing: DS.space2) {
-                        Text("Meta mensal")
-                            .font(DS.caption.weight(.semibold))
+                        Text("META MENSAL")
+                            .font(DS.chip)
+                            .tracking(0.8)
                             .foregroundStyle(Theme.secondaryText)
                             .accessibilityHidden(true)
                         HStack(spacing: DS.space2) {
@@ -1210,22 +1215,30 @@ struct BudgetEditorView: View {
                     }
                     .appCard()
 
-                    if budget > 0 {
-                        Button(role: .destructive) {
-                            budget = 0
-                            dismiss()
-                        } label: {
-                            Label("Remover meta", systemImage: "trash")
-                                .frame(maxWidth: .infinity)
+                    // Espaço reservado: com ou sem meta definida, o
+                    // popup tem a mesma altura de conteúdo.
+                    Group {
+                        if budget > 0 {
+                            Button(role: .destructive) {
+                                budget = 0
+                                dismiss()
+                            } label: {
+                                Label("Remover meta", systemImage: "trash")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .destructiveButton()
+                            .accessibilityLabel("Remover meta de orçamento")
+                        } else {
+                            Color.clear
+                                .accessibilityHidden(true)
                         }
-                        .destructiveButton()
-                        .accessibilityLabel("Remover meta de orçamento")
                     }
+                    .frame(height: DS.buttonHeight)
                 }
                 .padding(.horizontal, DS.space6)
                 .padding(.top, DS.space2)
                 .padding(.bottom, DS.space6)
-                .frame(maxWidth: 560)
+                .frame(maxWidth: DS.sheetContentWidth)
                 .frame(maxWidth: .infinity)
             }
         }
@@ -1290,7 +1303,7 @@ struct CalendarSheetView: View {
                 MonthCalendarView(year: year, month: month)
                     .padding(.horizontal, DS.space6)
                     .padding(.bottom, DS.space6)
-                    .frame(maxWidth: 560)
+                    .frame(maxWidth: DS.sheetContentWidth)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -1352,7 +1365,7 @@ struct MonthCalendarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.space3) {
-            HStack {
+            HStack(spacing: DS.space2) {
                 ForEach(Array(["D", "S", "T", "Q", "Q", "S", "S"].enumerated()), id: \.offset) { _, letter in
                     Text(letter)
                         .font(DS.chip)
@@ -1361,7 +1374,7 @@ struct MonthCalendarView: View {
                 }
             }
             let cells = Array(repeating: 0, count: firstWeekdayOffset) + Array(1...daysInMonth)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: DS.space2) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: DS.space2), count: 7), spacing: DS.space2) {
                 ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
                     if day == 0 {
                         Color.clear.frame(height: 40)
@@ -1370,6 +1383,10 @@ struct MonthCalendarView: View {
                     }
                 }
             }
+            // Seis semanas reservadas: mês de 5 ou 6 fileiras tem
+            // a mesma altura, e o detalhe abaixo não pula.
+            .frame(height: 280, alignment: .top)
+            Group {
             if let selectedDay {
                 let items = commitments(on: selectedDay)
                 VStack(alignment: .leading, spacing: DS.space2) {
@@ -1382,11 +1399,15 @@ struct MonthCalendarView: View {
                             Label(item, systemImage: "circle.fill")
                                 .font(DS.secondary)
                                 .labelStyle(.titleAndIcon)
+                                .lineLimit(1)
                         }
                     }
                 }
                 .padding(.top, DS.space1)
             }
+            }
+            .frame(maxWidth: .infinity, minHeight: 96,
+                   alignment: .topLeading)
         }
         .appCard()
         .onAppear { selectedDay = today }
