@@ -182,8 +182,8 @@ struct OverviewView: View {
             HStack(alignment: .top, spacing: DS.space4) {
                 donutCard(donutSize: width >= 1080 ? 192 : 160,
                           legendMinWidth: width >= 1080 ? 220 : 200,
-                          legendRowHeight: 36).frame(maxWidth: .infinity)
-                accountsCard.frame(maxWidth: .infinity)
+                          legendRowHeight: 36).frame(maxWidth: .infinity, maxHeight: .infinity)
+                accountsCard.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(height: rowOneHeight)
             billsAndRecentRow
@@ -206,8 +206,8 @@ struct OverviewView: View {
 
     private var billsAndRecentRow: some View {
         HStack(alignment: .top, spacing: DS.space4) {
-            billsCard.frame(maxWidth: .infinity)
-            recentCard.frame(maxWidth: .infinity)
+            billsCard.frame(maxWidth: .infinity, maxHeight: .infinity)
+            recentCard.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(height: rowTwoHeight)
     }
@@ -220,8 +220,12 @@ struct OverviewView: View {
     private func heroAndMetrics(width: CGFloat) -> some View {
         if width >= 1080 {
             HStack(alignment: .top, spacing: DS.space4) {
-                heroCard(width: width).frame(maxWidth: .infinity)
-                metricGrid.frame(maxWidth: .infinity)
+                heroCard(width: width)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
+                metricGrid
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
             }
             .frame(height: 352)
         } else {
@@ -235,6 +239,9 @@ struct OverviewView: View {
     /// (secondaryText, legível no claro e no escuro). Sem âmbar
     /// nos quatro cards — nem como sinal de atenção.
     private var metricGrid: some View {
+        // Fileiras travadas: 168 + 16 + 168 = 352, exatamente a
+        // altura do herói. Nenhum card muda de tamanho com o
+        // conteúdo (zero layout shift) e as bordas alinham.
         VStack(spacing: DS.space4) {
             HStack(spacing: DS.space4) {
                 MetricCard(label: "Entradas", icon: "arrow.up.right",
@@ -258,6 +265,7 @@ struct OverviewView: View {
                     navigate(.expenses)
                 }
             }
+            .frame(height: 168)
             HStack(spacing: DS.space4) {
                 budgetMetricCard
                 MetricCard(label: "Investimentos", icon: "arrow.up.right",
@@ -269,8 +277,9 @@ struct OverviewView: View {
                     navigate(.investments)
                 }
             }
+            .frame(height: 168)
         }
-        .frame(maxHeight: .infinity)
+        .frame(height: 352)
     }
 
     // MARK: Orçamento no card menor da grade (único da tela)

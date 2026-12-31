@@ -400,7 +400,7 @@ struct ScreenScaffold<Content: View>: View {
             .padding(.top, DS.space4)
             .padding(.bottom, DS.space6)
             .frame(maxWidth: DS.contentMaxWidth)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .center)
         }
         .appBackground()
     }
